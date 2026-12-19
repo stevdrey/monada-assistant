@@ -1,0 +1,8 @@
+.gradle/
+build/
+.models/
+.env*
+.idea/
+*.iml
+hs_err_pid*
+*.wav

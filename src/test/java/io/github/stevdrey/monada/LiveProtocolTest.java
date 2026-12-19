@@ -1,0 +1,120 @@
+package io.github.stevdrey.monada;
+
+import com.google.gson.*;
+import org.junit.jupiter.api.Test;
+import java.util.*;
+import java.util.function.Consumer;
+import static org.junit.jupiter.api.Assertions.*;
+
+class LiveProtocolTest implements LiveProtocol.Events {
+    private final List<JsonObject> sent = new ArrayList<>();
+    private final LiveProtocol protocol = new LiveProtocol(raw -> sent.add(JsonParser.parseString(raw).getAsJsonObject()),this);
+    private byte[] playback;
+    private String caption;
+    private int ready, ended, proposed;
+    private Command command;
+    private Consumer<String> completion;
+
+    @Override public void ready() { ready++; }
+    @Override public void audio(byte[] data) { playback = data; }
+    @Override public void caption(boolean user, String text) { caption = text; }
+    @Override public void ended(String text) { ended++; }
+    @Override public void propose(Command next, Consumer<String> result) {
+        proposed++;
+        command = next;
+        completion = result;
+    }
+
+    private void start() {
+        protocol.start();
+        protocol.accept("""
+                {"type":"session.started","session":{"id":"live_test"}}
+                """);
+    }
+
+    private void call(String name,String action,String value) {
+        protocol.accept("""
+                {"type":"response.event","delegation_id":"d1","event":{"type":"response.created","response":{"id":"r1"}}}
+                """);
+        String args = new Gson().toJson(Map.of("action",action,"value",value));
+        protocol.accept("""
+                {"type":"response.event","delegation_id":"d1","event":{"type":"response.output_item.done",
+                "item":{"type":"function_call","name":"%s","call_id":"c1","arguments":%s}}}
+                """.formatted(name,new Gson().toJson(args)));
+    }
+
+    @Test void streamsOnlyWhileReady() {
+        protocol.start();
+        var session = sent.getFirst().getAsJsonObject("session");
+        assertEquals("gpt-live-1.2",session.get("model").getAsString());
+        assertEquals(24000,session.getAsJsonObject("audio").getAsJsonObject("format").get("rate").getAsInt());
+        assertFalse(session.getAsJsonObject("delegation").getAsJsonObject("responses").get("parallel_tool_calls").getAsBoolean());
+        var input = new byte[]{1,2};
+        protocol.microphone(input);
+        assertEquals(1,sent.size());
+        protocol.accept("{\"type\":\"session.started\"}");
+        assertEquals(1,ready);
+        protocol.microphone(input);
+        assertEquals("AQI=",sent.getLast().get("audio").getAsString());
+        protocol.accept("{\"type\":\"session.output_audio.delta\",\"delta\":\"AwQ=\"}");
+        assertArrayEquals(new byte[]{3,4},playback);
+        protocol.accept("{\"type\":\"session.input_transcript.delta\",\"delta\":\"abre el editor\"}");
+        assertEquals("abre el editor",caption);
+        assertEquals(0,proposed);
+        protocol.close();
+        protocol.microphone(input);
+        protocol.close();
+        assertEquals(3,sent.size());
+        assertEquals("session.close",sent.getLast().get("type").getAsString());
+        protocol.accept("{\"type\":\"session.closed\"}");
+        assertEquals(1,ended);
+    }
+
+    @Test void proposesOnceAndReturnsOnlyAfterDecision() {
+        start();
+        call("desktop_action","NOTE","Hola mundo");
+        call("desktop_action","NOTE","Otra nota");
+        assertEquals(new Command(Command.Action.NOTE,"Hola mundo"),command);
+        assertEquals(1,proposed);
+        assertEquals(1,sent.size());
+        completion.accept("Cancelado");
+        completion.accept("Otro resultado");
+        assertEquals(3,sent.size());
+        assertEquals("response.item.create",sent.get(1).get("type").getAsString());
+        var output = sent.get(1).getAsJsonObject("item");
+        assertEquals("function_call_output",output.get("type").getAsString());
+        assertEquals("c1",output.get("call_id").getAsString());
+        assertEquals("Cancelado",output.get("output").getAsString());
+        assertEquals("response.create",sent.getLast().get("type").getAsString());
+    }
+
+    @Test void rejectsOutOfScopeTools() {
+        start();
+        call("shell","DISK","");
+        assertEquals(0,proposed);
+        assertEquals(3,sent.size());
+    }
+
+    @Test void rejectsInjectedArguments() {
+        start();
+        call("desktop_action","FILES","--open");
+        assertEquals(0,proposed);
+    }
+
+    @Test void lateResultsDoNotRestartSession() {
+        start();
+        call("desktop_action","LESSON","");
+        protocol.close();
+        completion.accept("listo");
+        assertEquals(2,sent.size());
+    }
+    @Test void uncorrelatedEventsDoNotInterruptAudio() {
+        start();
+        protocol.accept("""
+                {"type":"response.event","delegation_id":null,"event":{"type":"response.output_text.delta","delta":"OK"}}
+                """);
+        protocol.microphone(new byte[]{1,2});
+        assertEquals(2,sent.size());
+        assertEquals(0,ended);
+    }
+}

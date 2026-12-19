@@ -1,0 +1,411 @@
+package io.github.stevdrey.monada;
+
+import javafx.animation.*;
+import javafx.application.*;
+import javafx.geometry.*;
+import javafx.scene.*;
+import javafx.scene.control.*;
+import javafx.scene.input.*;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.stage.*;
+import javafx.util.Duration;
+import java.io.FileNotFoundException;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+public final class AssistantApp extends Application {
+    private static final String WELCOME = "¡Hola! Soy Muna. Podés hablar conmigo o pedirme que te guíe en un pedido.";
+    private final Desktop desktop = new Desktop();
+    private final Sound sound = new Sound();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon(true).factory());
+    private final ExecutorService voice = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
+    private final Muna pet = new Muna();
+    private final VBox card = new VBox(12);
+    private final StackPane root = new StackPane();
+    private final Label state = new Label("En reposo");
+    private final Label message = new Label(WELCOME);
+    private final TextField text = new TextField();
+    private final PasswordField key = new PasswordField();
+    private final Button local = button("Voz local", "soft", this::listen);
+    private final Button live = button("GPT-Live 1.2", "primary", this::toggleLive);
+    private final Button speak = button("Voz sí", "tiny", this::toggleSpeaker);
+    private final Button accept = button("Confirmar", "primary", this::approve);
+    private final Button reject = button("Cancelar", "soft", this::cancel);
+    private final HBox choice = new HBox(8, reject, accept);
+    private final HBox shortcuts = new HBox(6);
+    private final HBox composer = new HBox(6);
+    private final Timeline timer = new Timeline(new KeyFrame(Duration.seconds(1), e -> tick()));
+    private Stage stage;
+    private boolean expanded, dragged, muted, busy, preparing, recording, consent, ending;
+    private double dx, dy;
+    private long since;
+    private Command pending;
+    private Consumer<String> callback;
+    private LiveSession session;
+    private String caption = "";
+    private boolean lastUser;
+    private volatile int turn;
+
+    @Override public void start(Stage window) {
+        stage = window;
+        stage.initStyle(StageStyle.TRANSPARENT);
+        stage.setAlwaysOnTop(true);
+        stage.setResizable(false);
+        Scene scene = new Scene(root, 108, 99, Color.TRANSPARENT);
+        scene.getStylesheets().add(getClass().getResource("/muna.css").toExternalForm());
+        stage.setTitle("Monada Assistant");
+        stage.setScene(scene);
+        root.setAlignment(Pos.CENTER);
+        root.getChildren().add(pet);
+        build();
+        drag(pet);
+        pet.setOnMouseClicked(e -> {
+            if (!dragged && e.getButton() == MouseButton.PRIMARY) collapse();
+        });
+        var menu = new ContextMenu();
+        var quit = new MenuItem("Salir de Monada");
+        quit.setOnAction(e -> Platform.exit());
+        menu.getItems().add(quit);
+        pet.setOnContextMenuRequested(e -> menu.show(pet, e.getScreenX(), e.getScreenY()));
+        scene.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ESCAPE) collapse();
+        });
+        timer.setCycleCount(Animation.INDEFINITE);
+        var bounds = Screen.getPrimary().getVisualBounds();
+        stage.setX(bounds.getMaxX() - 136);
+        stage.setY(bounds.getMaxY() - 132);
+        stage.show();
+    }
+
+    private void build() {
+        card.getStyleClass().add("card");
+        StackPane avatar = new StackPane();
+        avatar.setId("avatar");
+        avatar.setMinSize(86,80);
+        avatar.setMaxSize(86,80);
+        var name = new Label("Muna");
+        name.getStyleClass().add("name");
+        var brand = new Label("MONADA");
+        brand.getStyleClass().add("brand");
+        state.getStyleClass().add("state");
+        var info = new VBox(1,brand,name,state);
+        HBox.setHgrow(info,Priority.ALWAYS);
+        var minimize = button("−", "icon", this::collapse);
+        minimize.setAccessibleText("Minimizar");
+        var exit = button("×", "icon", Platform::exit);
+        exit.setAccessibleText("Salir");
+        var header = new HBox(4,avatar,info,speak,minimize,exit);
+        header.setAlignment(Pos.CENTER_LEFT);
+        drag(info);
+        speak.setTooltip(new Tooltip("Activar o silenciar las respuestas locales"));
+        message.setWrapText(true);
+        message.setMaxWidth(315);
+        message.setMinHeight(Region.USE_PREF_SIZE);
+        message.getStyleClass().add("message");
+        var bubble = new ScrollPane(message);
+        bubble.setFitToWidth(true);
+        bubble.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        bubble.setMinHeight(86);
+        VBox.setVgrow(bubble, Priority.ALWAYS);
+        message.textProperty().addListener((o,old,next) -> bubble.setVvalue(session != null && pending == null ? 1 : 0));
+
+        shortcuts.getChildren().addAll(shortcut("Tutorial","tutorial"),shortcut("Disco","disco"),shortcut("Ayuda","ayuda"));
+        text.setPromptText("Escribí un comando…");
+        text.setOnAction(e -> submit());
+        HBox.setHgrow(text,Priority.ALWAYS);
+        var send = button("↑","send",this::submit);
+        send.setAccessibleText("Enviar comando");
+        composer.getChildren().addAll(text,send);
+        key.setPromptText("API key de OpenAI para esta sesión");
+        key.setOnAction(e -> { if (consent) approve(); });
+        for (Button button : new Button[]{live,local,accept,reject}) {
+            button.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(button,Priority.ALWAYS);
+        }
+        live.setPrefWidth(174);
+        local.setPrefWidth(135);
+        accept.setPrefWidth(170);
+        reject.setPrefWidth(135);
+        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,new HBox(8,live,local));
+        refresh();
+    }
+
+    private Button shortcut(String label, String input) {
+        return button(label,"chip",() -> request(Command.parse(input), null));
+    }
+
+    private Button button(String label, String style, Runnable action) {
+        var button = new Button(label);
+        button.getStyleClass().add(style);
+        button.setOnAction(e -> action.run());
+        return button;
+    }
+
+    private void drag(Node node) {
+        node.setOnMousePressed(e -> {
+            dragged = false;
+            dx = stage.getX() - e.getScreenX();
+            dy = stage.getY() - e.getScreenY();
+        });
+        node.setOnMouseDragged(e -> {
+            if (!e.isPrimaryButtonDown() || e.isStillSincePress()) return;
+            dragged = true;
+            position(e.getScreenX()+dx,e.getScreenY()+dy,stage.getWidth(),stage.getHeight());
+        });
+    }
+
+    private void position(double x, double y, double w, double h) {
+        var bounds = Screen.getScreensForRectangle(x,y,w,h).stream().findFirst().orElse(Screen.getPrimary()).getVisualBounds();
+        stage.setX(Math.clamp(x,bounds.getMinX(),Math.max(bounds.getMinX(),bounds.getMaxX()-w)));
+        stage.setY(Math.clamp(y,bounds.getMinY(),Math.max(bounds.getMinY(),bounds.getMaxY()-h)));
+    }
+
+    private void collapse() {
+        if (pending != null || consent) { cancel(); return; }
+        if (session != null) { toggleLive(); return; }
+        if (recording || preparing) {
+            turn++;
+            recording = preparing = false;
+            sound.stopInput();
+            show("Micrófono apagado.");
+        }
+        expanded = !expanded;
+        double width = expanded ? 376 : 108;
+        double height = expanded ? 394 : 99;
+        double x = stage.getX()+stage.getWidth()-width, y = stage.getY()+stage.getHeight()-height;
+        if (expanded) {
+            root.getChildren().setAll(card);
+            pet.setScaleX(.81);
+            pet.setScaleY(.81);
+            ((StackPane)card.lookup("#avatar")).getChildren().setAll(pet);
+            text.requestFocus();
+        } else {
+            ((StackPane)card.lookup("#avatar")).getChildren().clear();
+            pet.setScaleX(1);
+            pet.setScaleY(1);
+            root.getChildren().setAll(pet);
+        }
+        stage.setWidth(width);
+        stage.setHeight(height);
+        position(x,y,width,height);
+    }
+
+    private void toggleSpeaker() {
+        muted = !muted;
+        if (muted) sound.silence();
+        speak.setText(muted ? "Voz no" : "Voz sí");
+    }
+
+    private void submit() {
+        if (text.getText().isBlank()) return;
+        var command = Command.parse(text.getText());
+        text.clear();
+        request(command,null);
+    }
+
+    private void request(Command command, Consumer<String> reply) {
+        if (busy || pending != null || consent || recording || preparing || ending) {
+            if (reply != null) reply.accept("Ocupado. No se ejecutó la solicitud.");
+            return;
+        }
+        sound.silence();
+        if (command.action() == Command.Action.ANSWER) {
+            show(command.value());
+            if (!muted) sound.speak(command.value());
+            return;
+        }
+        pending = command;
+        callback = reply;
+        show((reply == null ? "" : "Se compartirá el resultado con GPT-Live.\n") + command.preview());
+        if (!muted && session == null) sound.speak("Revisá la acción y confirmá en pantalla.");
+    }
+
+    private void approve() {
+        if (consent) { connect(); return; }
+        if (pending == null || busy || ending) return;
+        Command command = pending;
+        var result = callback;
+        pending = null;
+        callback = null;
+        busy = true;
+        sound.silence();
+        show("Un momento…");
+        worker.execute(() -> {
+            String output;
+            try { output = desktop.run(command); }
+            catch (Exception | LinkageError failure) {
+                output = "No pude completar la acción. Revisá que la aplicación esté instalada y disponible.";
+            }
+            String response = output;
+            Platform.runLater(() -> {
+                busy = false;
+                show(response);
+                if (result != null) result.accept(response);
+                else if (!muted) sound.speak(response);
+            });
+        });
+    }
+
+    private void cancel() {
+        var result = callback;
+        callback = null;
+        pending = null;
+        consent = false;
+        key.clear();
+        sound.silence();
+        show("Cancelado. No ejecuté la acción.");
+        if (result != null) result.accept("Cancelado por el usuario. No se ejecutó.");
+    }
+
+    private void listen() {
+        if (recording) { sound.stopInput(); return; }
+        sound.silence();
+        preparing = true;
+        int id = ++turn;
+        show("Preparando el reconocimiento local…");
+        voice.execute(() -> {
+            try {
+                String transcript = sound.listen(() -> turn == id, () -> Platform.runLater(() -> {
+                    if (turn != id) { sound.stopInput(); return; }
+                    preparing = false;
+                    recording = true;
+                    show("Te escucho. Hablá y hacé una pausa o pulsá Terminar.");
+                }));
+                Platform.runLater(() -> {
+                    if (turn != id) return;
+                    preparing = recording = false;
+                    if (transcript.isBlank()) show("No escuché nada. Revisá tu micrófono y probá otra vez.");
+                    else request(Command.parse(transcript),null);
+                });
+            } catch (Exception | LinkageError failure) {
+                Platform.runLater(() -> {
+                    if (turn != id) return;
+                    preparing = recording = false;
+                    show(failure instanceof FileNotFoundException ? "Falta el modelo local. Ejecutá ./voz-local.sh."
+                            : "No pude escuchar. Revisá PipeWire y el modelo local.");
+                });
+            }
+        });
+    }
+
+    private void toggleLive() {
+        sound.silence();
+        if (session != null) {
+            ending = true;
+            pending = null;
+            callback = null;
+            timer.stop();
+            show("Cerrando GPT-Live…");
+            session.close();
+        } else {
+            consent = true;
+            show("Se enviarán voz y resultados aprobados a OpenAI. Live y su modelo delegado tienen costo. Máximo 5 min. Usá auriculares.");
+            if (key.isVisible()) key.requestFocus();
+        }
+    }
+
+    private void connect() {
+        String token = System.getenv("OPENAI_API_KEY");
+        if (token == null || token.isBlank()) token = key.getText().strip();
+        if (token.isBlank()) { key.requestFocus(); return; }
+        key.clear();
+        consent = false;
+        int id = ++turn;
+        caption = "";
+        since = 0;
+        session = new LiveSession(new LiveProtocol.Events() {
+            private void update(Runnable action) {
+                Platform.runLater(() -> { if (id == turn && session != null) action.run(); });
+            }
+            @Override public void ready() {
+                update(() -> {
+                    if (ending) return;
+                    since = System.nanoTime();
+                    timer.playFromStart();
+                    show("En línea. Podés hablar con Muna.");
+                });
+            }
+            @Override public void audio(byte[] pcm) { }
+            @Override public void caption(boolean user, String delta) {
+                update(() -> {
+                    if (ending) return;
+                    if (lastUser != user) caption = "";
+                    lastUser = user;
+                    caption += delta;
+                    if (caption.length() > 350) caption = caption.substring(caption.length()-350);
+                    if (pending == null && !busy) message.setText((user ? "Vos · " : "Muna · ") + caption);
+                });
+            }
+            @Override public void propose(Command command, Consumer<String> result) {
+                update(() -> request(command,result));
+            }
+            @Override public void ended(String status) {
+                update(() -> {
+                    timer.stop();
+                    session = null;
+                    ending = false;
+                    pending = null;
+                    callback = null;
+                    caption = "";
+                    show(status);
+                });
+            }
+        });
+        show("Conectando a GPT-Live 1.2…");
+        session.connect(token);
+    }
+
+    private void tick() {
+        long seconds = (System.nanoTime()-since) / 1_000_000_000;
+        state.setText("● Live %02d:%02d".formatted(seconds/60,seconds%60));
+    }
+
+    private void show(String status) {
+        message.setText(status);
+        refresh();
+    }
+
+    private void visible(Node node, boolean visible) {
+        node.setManaged(visible);
+        node.setVisible(visible);
+    }
+
+    private void refresh() {
+        boolean online = session != null;
+        boolean choosing = pending != null || consent;
+        boolean idle = !busy && !recording && !preparing && !online && !choosing;
+        visible(shortcuts,idle);
+        visible(composer,idle);
+        visible(choice,choosing);
+        visible(key,consent && System.getenv().getOrDefault("OPENAI_API_KEY","").isBlank());
+        visible(local,!online && !choosing);
+        visible(live,online || !choosing);
+        visible(speak,!online);
+        local.setDisable(preparing || busy);
+        local.setText(recording ? "Terminar" : "Voz local");
+        live.setText(online ? "Finalizar sesión" : "GPT-Live 1.2");
+        live.setDisable(ending || !online && !idle);
+        live.setStyle(online ? "-fx-background-color: #b53556;" : "");
+        accept.setText(consent ? "Conectar" : "Confirmar");
+        pet.waiting = choosing;
+        pet.listening = recording || online && since > 0 && !ending;
+        if (online && since > 0 && !ending) tick();
+        else state.setText(online ? (ending ? "Cerrando" : "Conectando") : choosing ? "Tu decisión"
+                : recording ? "● Escuchando" : busy || preparing ? "Trabajando" : "En reposo");
+    }
+
+    @Override public void stop() {
+        if (session != null) session.close();
+        timer.stop();
+        turn++;
+        sound.stopInput();
+        sound.silence();
+        voice.execute(sound::close);
+        voice.shutdown();
+        worker.execute(desktop::close);
+        worker.shutdown();
+        try { worker.awaitTermination(2,TimeUnit.SECONDS); }
+        catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+    }
+}

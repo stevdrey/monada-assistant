@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+if [[ ! -e build/.monada-installed || ! -x build/install/monada-assistant/bin/monada-assistant ]] ||
+   [[ -n "$(find src/main build.gradle settings.gradle -newer build/.monada-installed -print -quit)" ]]; then
+    ./gradlew installDist
+    touch build/.monada-installed
+fi
+export MONADA_ASSISTANT_OPTS="--module-path=build/install/monada-assistant/lib --add-modules=javafx.controls --enable-native-access=javafx.graphics ${MONADA_ASSISTANT_OPTS:-}"
+exec build/install/monada-assistant/bin/monada-assistant

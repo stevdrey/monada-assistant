@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Práctica de pedidos · Monada</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f5f2eb;color:#253e36;font:16px system-ui}
+main{width:min(870px,92%);margin:8vh auto}header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{font-weight:750;font-size:20px;letter-spacing:-.6px}header b{color:#6352a4}
+small{font-size:12px;letter-spacing:1px;text-transform:uppercase;font-weight:700}
+article{background:white;border-radius:28px;margin:26px 0;display:grid;grid-template-columns:4fr 5fr;overflow:hidden;box-shadow:0 10px 40px #3923190b}
+aside,section{padding:clamp(25px,4vw,50px)}aside{background:#184b40;color:#fff9ec;display:flex;flex-direction:column;justify-content:center}
+h1{font:normal 44px/1.06 Georgia,serif;letter-spacing:-1.5px;margin:15px 0}p{line-height:1.6}
+aside p{color:#cde3d6}aside small{color:#ffcc75}label{display:block;font-size:14px;font-weight:650}
+input{font:18px system-ui;color:#203e35;background:#fcfcfa;border:1px solid #ccd6ce;padding:12px 15px;border-radius:10px;width:100%;margin:7px 0 20px}
+input:focus{outline:3px solid #9880ee;outline-offset:2px}button{cursor:pointer;background:white;border:0;border-radius:12px;padding:12px 18px;color:inherit;font:600 14px system-ui}
+footer{font-size:14px;color:#465f55}strong{color:#187459}
+@media(max-width:650px){article{display:block}main{margin:25px auto}svg{display:none}}
+</style>
+<main>
+<header><span><b>✦</b> Monada</span><small>Taller de pedidos</small></header>
+<article>
+<aside>
+<svg width="185" height="113" viewBox="0 0 185 113" aria-hidden="true">
+<path fill="#ffcd78" d="M12 80H165Q154 112 91 112T12 80"/>
+<path fill="#fff8e8" d="M19 75Q24 21 84 29Q130 12 157 75"/>
+<g fill="#90cf9a"><circle cx="32" cy="61" r="15"/><circle cx="53" cy="47" r="17"/><circle cx="77" cy="66" r="14"/></g>
+<circle cx="117" cy="56" r="23" fill="#f38664"/><circle cx="117" cy="56" r="14" fill="#ffbb70"/>
+<path fill="#f5da9d" d="M14 13L17 23L27 26L17 29L14 39L11 29L1 26L11 23ZM158 1L162 16L177 20L162 24L158 39L154 24L139 20L154 16Z"/></svg>
+<p><small>Pedido de práctica · 01</small></p>
+<h1>Almuerzos<br>para Ana</h1>
+<p>“Hola, soy Ana. Quisiera cuatro almuerzos para hoy a las doce y media del mediodía.”</p>
+</aside>
+<section><h2>Nuevo pedido</h2>
+<label>Cliente<input id="client" autocomplete="off" placeholder="Nombre" maxlength="40"></label>
+<label>Cantidad de almuerzos<input id="count" type="number" min="1" max="99" placeholder="0"></label>
+<label>Hora de entrega<input id="time" type="time"></label>
+<strong id="done" hidden>✓ Muna verificó el pedido.</strong>
+</section></article>
+<footer><span>Decí «revisa» para recibir una pista. Los datos son ficticios y no se envían.</span>
+<small>Práctica local</small></footer>
+</main></html>
