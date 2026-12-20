@@ -24,7 +24,7 @@ class LiveSessionTest implements LiveProtocol.Events {
     @Test @Timeout(10)
     void duplexWithFragmentedEventsAndSyntheticAudio() throws Exception {
         // Each cat process acts as an independent PCM loopback without opening audio hardware.
-        var session = new LiveSession(this,(record, rate) -> {
+        var session = new LiveSession(Mascot.MUNA, this,(record, rate) -> {
             assertEquals(24000,rate);
             var device = Sound.process("/usr/bin/cat").start();
             devices.put(record,device);

@@ -26,7 +26,7 @@ class LiveProtocolTest implements LiveProtocol.Events {
     }
 
     private void start() {
-        protocol.start();
+        protocol.start(Mascot.ROKO);
         protocol.accept("""
                 {"type":"session.started","session":{"id":"live_test"}}
                 """);
@@ -43,8 +43,17 @@ class LiveProtocolTest implements LiveProtocol.Events {
                 """.formatted(name,new Gson().toJson(args)));
     }
 
+    @Test void usesSelectedNameInSessionInstructions() {
+        for (var mascot : Mascot.values()) {
+            var messages = new ArrayList<String>();
+            new LiveProtocol(messages::add, this).start(mascot);
+            var session = JsonParser.parseString(messages.getFirst()).getAsJsonObject().getAsJsonObject("session");
+            assertTrue(session.get("instructions").getAsString().contains("Sos " + mascot.displayName + ","));
+        }
+    }
+
     @Test void streamsOnlyWhileReady() {
-        protocol.start();
+        protocol.start(Mascot.ROKO);
         var session = sent.getFirst().getAsJsonObject("session");
         assertEquals("gpt-live-1.2",session.get("model").getAsString());
         assertEquals(24000,session.getAsJsonObject("audio").getAsJsonObject("format").get("rate").getAsInt());

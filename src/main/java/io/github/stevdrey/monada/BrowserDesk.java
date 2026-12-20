@@ -52,10 +52,10 @@ final class BrowserDesk implements AutoCloseable {
             if (action == LESSON) {
                 page.evaluate("() => document.addEventListener('input', () => document.getElementById('done').hidden = true)");
             }
-            return action == LESSON ? guide() : "Página abierta en la ventana de Muna.";
+            return action == LESSON ? guide() : "Página abierta en la ventana de Monada.";
         }
         if (page == null || page.isClosed() || !browser.isConnected())
-            return "Primero abrí el tutorial o hacé una búsqueda con Muna.";
+            return "Primero abrí el tutorial o hacé una búsqueda con Monada.";
         page.bringToFront();
         return switch (action) {
             case READ_TITLE -> "Título de la página: " + page.title().replaceAll("[\\p{Cc}\\p{Cf}]", " ")

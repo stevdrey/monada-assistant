@@ -30,7 +30,7 @@ final class LiveProtocol {
         this.events = events;
     }
 
-    void start() {
+    void start(Mascot mascot) {
         var names = Arrays.stream(Command.Action.values()).filter(a -> a != Command.Action.ANSWER).toList();
         var tool = of("type","function", "name","desktop_action", "strict",true,
                 "description","Propone una sola acción. Requiere aprobación visual. NOTE escribe un documento nuevo. "
@@ -44,7 +44,7 @@ final class LiveProtocol {
                         + "Comunica el resultado real. Para tutoría, guía paso a paso y espera al alumno.");
         send.accept(json.toJson(of("type","session.start", "event_id","start",
                 "session",of("model","gpt-live-1.2",
-                        "instructions","Sos Muna, asistente de escritorio. Hablá brevemente en español. "
+                        "instructions","Sos " + mascot.displayName + ", asistente de escritorio. Hablá brevemente en español. "
                                 + "Delegá al backend las consultas del equipo, acciones de escritorio, notas, "
                                 + "navegación y práctica de pedidos. Pedí confirmar en pantalla. Nunca afirmés "
                                 + "que una acción se realizó antes del resultado. No ves la pantalla.",

@@ -11,20 +11,24 @@ import javafx.scene.paint.Color;
 import javafx.stage.*;
 import javafx.util.Duration;
 import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 public final class AssistantApp extends Application {
-    private static final String WELCOME = "¡Hola! Soy Muna. Podés hablar conmigo o pedirme que te guíe en un pedido.";
+    private final Path preference;
+    private Mascot mascot;
+    private final MenuButton picker = new MenuButton();
     private final Desktop desktop = new Desktop();
     private final Sound sound = new Sound();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon(true).factory());
     private final ExecutorService voice = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
-    private final Muna pet = new Muna();
+    private final PetCanvas pet = new PetCanvas();
     private final VBox card = new VBox(12);
     private final StackPane root = new StackPane();
     private final Label state = new Label("En reposo");
-    private final Label message = new Label(WELCOME);
+    private final Label message = new Label();
     private final TextField text = new TextField();
     private final PasswordField key = new PasswordField();
     private final Button local = button("Voz local", "soft", this::listen);
@@ -47,6 +51,14 @@ public final class AssistantApp extends Application {
     private boolean lastUser;
     private volatile int turn;
 
+    public AssistantApp() {
+        this(Path.of(System.getProperty("user.home"), ".config", "monada-assistant", "mascot"));
+    }
+
+    AssistantApp(Path preference) {
+        this.preference = preference;
+    }
+
     @Override public void start(Stage window) {
         stage = window;
         stage.initStyle(StageStyle.TRANSPARENT);
@@ -58,6 +70,7 @@ public final class AssistantApp extends Application {
         stage.setScene(scene);
         root.setAlignment(Pos.CENTER);
         root.getChildren().add(pet);
+        applyMascot(Mascot.load(preference));
         build();
         drag(pet);
         pet.setOnMouseClicked(e -> {
@@ -66,7 +79,11 @@ public final class AssistantApp extends Application {
         var menu = new ContextMenu();
         var quit = new MenuItem("Salir de Monada");
         quit.setOnAction(e -> Platform.exit());
-        menu.getItems().add(quit);
+        for (var option : Mascot.values()) {
+            picker.getItems().add(choiceFor(option));
+            menu.getItems().add(choiceFor(option));
+        }
+        menu.getItems().addAll(new SeparatorMenuItem(),quit);
         pet.setOnContextMenuRequested(e -> menu.show(pet, e.getScreenX(), e.getScreenY()));
         scene.setOnKeyPressed(e -> {
             if (e.getCode() == KeyCode.ESCAPE) collapse();
@@ -78,18 +95,43 @@ public final class AssistantApp extends Application {
         stage.show();
     }
 
+    private MenuItem choiceFor(Mascot option) {
+        var item = new MenuItem(option.displayName + " · " + option.animal);
+        item.disableProperty().bind(picker.disableProperty());
+        item.setOnAction(e -> {
+            if (picker.isDisabled() || mascot == option) return;
+            sound.silence();
+            applyMascot(option);
+            try {
+                option.save(preference);
+            } catch (IOException error) {
+                show("No pude guardar la mascota. El cambio vale para esta sesión.");
+            }
+        });
+        return item;
+    }
+
+    private void applyMascot(Mascot choice) {
+        mascot = choice;
+        picker.setText(choice.displayName);
+        picker.setAccessibleText("Cambiar mascota · " + choice.displayName);
+        pet.select(choice);
+        card.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("roko"), choice == Mascot.ROKO);
+        message.setText("¡Hola! Soy " + choice.displayName + ". Podés hablar conmigo o pedirme que te guíe en un pedido.");
+    }
+
     private void build() {
         card.getStyleClass().add("card");
         StackPane avatar = new StackPane();
         avatar.setId("avatar");
         avatar.setMinSize(86,80);
         avatar.setMaxSize(86,80);
-        var name = new Label("Muna");
-        name.getStyleClass().add("name");
+        picker.getStyleClass().add("name");
+        picker.setTooltip(new Tooltip("Cambiar mascota"));
         var brand = new Label("MONADA");
         brand.getStyleClass().add("brand");
         state.getStyleClass().add("state");
-        var info = new VBox(1,brand,name,state);
+        var info = new VBox(1,brand,picker,state);
         HBox.setHgrow(info,Priority.ALWAYS);
         var minimize = button("−", "icon", this::collapse);
         minimize.setAccessibleText("Minimizar");
@@ -314,7 +356,7 @@ public final class AssistantApp extends Application {
         int id = ++turn;
         caption = "";
         since = 0;
-        session = new LiveSession(new LiveProtocol.Events() {
+        session = new LiveSession(mascot, new LiveProtocol.Events() {
             private void update(Runnable action) {
                 Platform.runLater(() -> { if (id == turn && session != null) action.run(); });
             }
@@ -323,7 +365,7 @@ public final class AssistantApp extends Application {
                     if (ending) return;
                     since = System.nanoTime();
                     timer.playFromStart();
-                    show("En línea. Podés hablar con Muna.");
+                    show("En línea. Podés hablar con " + mascot.displayName + ".");
                 });
             }
             @Override public void audio(byte[] pcm) { }
@@ -334,7 +376,7 @@ public final class AssistantApp extends Application {
                     lastUser = user;
                     caption += delta;
                     if (caption.length() > 350) caption = caption.substring(caption.length()-350);
-                    if (pending == null && !busy) message.setText((user ? "Vos · " : "Muna · ") + caption);
+                    if (pending == null && !busy) message.setText((user ? "Vos · " : mascot.displayName + " · ") + caption);
                 });
             }
             @Override public void propose(Command command, Consumer<String> result) {
@@ -375,6 +417,7 @@ public final class AssistantApp extends Application {
         boolean online = session != null;
         boolean choosing = pending != null || consent;
         boolean idle = !busy && !recording && !preparing && !online && !choosing;
+        picker.setDisable(!idle);
         visible(shortcuts,idle);
         visible(composer,idle);
         visible(choice,choosing);
@@ -386,7 +429,7 @@ public final class AssistantApp extends Application {
         local.setText(recording ? "Terminar" : "Voz local");
         live.setText(online ? "Finalizar sesión" : "GPT-Live 1.2");
         live.setDisable(ending || !online && !idle);
-        live.setStyle(online ? "-fx-background-color: #b53556;" : "");
+        live.setStyle(online ? "-fx-background-color: #b53556; -fx-text-fill: white;" : "");
         accept.setText(consent ? "Conectar" : "Confirmar");
         pet.waiting = choosing;
         pet.listening = recording || online && since > 0 && !ending;

@@ -27,3 +27,38 @@
 .button:pressed { -fx-scale-x: .96; -fx-scale-y: .96; }
 .button:focused { -fx-effect: dropshadow(gaussian,#8566f7aa,5,0.25,0,0); }
 .text-field:focused { -fx-border-color: #9d80ec; }
+
+.name { -fx-background-color: transparent; -fx-padding: 0; -fx-cursor: hand; }
+.name > .label { -fx-padding: 0; }
+.name > .arrow-button { -fx-padding: 0 5 0 9; }
+.name > .arrow-button > .arrow { -fx-background-color: #7654be; -fx-padding: 3 5; }
+.name:hover > .label, .name:focused > .label { -fx-text-fill: #6944c8; }
+.name:disabled { -fx-opacity: 1; }
+.name:disabled > .label { -fx-opacity: 1; }
+.name:disabled > .arrow-button { -fx-opacity: 0; }
+.context-menu { -fx-background-color: #ffffff; -fx-background-radius: 12; -fx-padding: 5; }
+.context-menu .menu-item { -fx-padding: 8 14; -fx-background-radius: 8; }
+.context-menu .menu-item:focused { -fx-background-color: #e7ebf5; }
+.context-menu .menu-item .label { -fx-text-fill: #23354e; -fx-font-size: 13; }
+
+.card:roko {
+    -fx-effect: dropshadow(gaussian,#08132850,11,0,0,3);
+    -fx-background-color: linear-gradient(to bottom right,#243952,#142338 50%,#101d30);
+    -fx-border-color: #3e546d;
+}
+.card:roko .label { -fx-text-fill: #f4f8ff; }
+.card:roko .brand { -fx-text-fill: #70eadb; }
+.card:roko .state { -fx-text-fill: #b3c9df; }
+.card:roko .name > .arrow-button > .arrow { -fx-background-color: #6ce6d5; }
+.card:roko .name:hover > .label, .card:roko .name:focused > .label { -fx-text-fill: #6ce6d5; }
+.card:roko .scroll-pane, .card:roko .scroll-pane .viewport { -fx-background-color: #0e192a; }
+.card:roko .scroll-pane { -fx-border-color: #30465f; }
+.card:roko .chip, .card:roko .soft { -fx-background-color: #293e57; -fx-text-fill: #e0efff; }
+.card:roko .tiny, .card:roko .icon { -fx-text-fill: #c7daef; }
+.card:roko .primary, .card:roko .send { -fx-background-color: #ff9857; -fx-text-fill: #152134; }
+.card:roko .text-field {
+    -fx-background-color: #0e192a; -fx-border-color: #3b526e; -fx-text-fill: white;
+    -fx-prompt-text-fill: #a7bed7; -fx-highlight-fill: #335e7a;
+}
+.card:roko .text-field:focused { -fx-border-color: #5fcecb; }
+.card:roko .button:focused { -fx-effect: dropshadow(gaussian,#5fcecb88,5,0.25,0,0); }

@@ -1,65 +1,90 @@
 # Monada Assistant
 
-Muna es una mascota de escritorio para Linux que conversa en español, propone acciones y guía una práctica de registro de pedidos. La conversación usa [GPT-Live 1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2). También podés probar los comandos por texto y por voz local.
+Monada is a Spanish-speaking desktop assistant for Linux. Its floating companion can talk with you through [GPT-Live 1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2), run a small set of approved commands, and guide you through a practice order in Chrome. You can try the tutorial by typing, without an API key.
 
-![Muna en reposo](docs/pet.png)
-![Panel de Monada](docs/muna.png)
+| Roko · Wolf | Muna · Cat |
+| --- | --- |
+| ![Roko at rest](docs/roko-pet.png) | ![Muna at rest](docs/pet.png) |
+| ![Roko with a navy panel and orange controls](docs/roko.png) | ![Muna with a lavender panel and purple controls](docs/muna.png) |
 
-## Arranque rápido
+## Quick start
 
-El MVP está orientado a Fedora Workstation con GNOME, PipeWire, Java 27 y Google Chrome estable. Usa aplicaciones nativas en /usr/bin. El Gradle Wrapper descarga JavaFX, Playwright y el resto de las dependencias en la primera compilación.
+The MVP targets Fedora Workstation with GNOME, PipeWire and JDK 27. Desktop actions use native applications under `/usr/bin`. Browser actions require Google Chrome Stable. The Gradle Wrapper downloads JavaFX, Playwright and other dependencies on the first build.
+
+Run these commands from the repository root.
 
 ```bash
 java -version
 ./monada
 ```
 
-Hacé clic en Muna para abrir el panel o arrastrala para moverla. La ventana en reposo mide 108 × 99. El botón **×** o el menú contextual de la mascota permiten salir. Si una acción está pendiente, **Esc** la cancela. Durante una llamada sin confirmación pendiente, **Esc** finaliza la sesión. En reposo, **Esc** vuelve a mostrar solo la mascota.
+Click the floating companion to open the panel. Drag it to move it. When collapsed, the window measures 108 × 99 pixels.
 
-### Conversación con GPT-Live 1.2
+### Choose a companion
 
-1. Conectá auriculares. Comprobá que PipeWire tenga micrófono y salida predeterminados y que estén instalados `pw-record` y `pw-play`.
-2. Pulsá **GPT-Live 1.2**. Ingresá una clave de proyecto de OpenAI en el campo oculto o definí `OPENAI_API_KEY` antes de arrancar. La aplicación no guarda la clave en un archivo.
-3. Revisá el aviso y pulsá **Conectar**. Esperá el indicador **Live** con el tiempo de sesión. El micrófono permanece activo durante la llamada.
-4. Pedí «Muna, enseñame a registrar un pedido». Revisá la propuesta en pantalla. Solo **Confirmar** permite ejecutarla. Si elegís **Cancelar**, Muna devuelve la cancelación al modelo.
-5. Usá **Finalizar sesión** para detener la captura y la reproducción. Cada sesión se limita a cinco minutos. Podés iniciar otra manualmente.
+Roko is the default. While idle, click the arrow beside the name in the panel or right-click the floating companion. Choose **Roko** or **Muna**. The artwork, panel colors, greeting and name in the next Live session change together. Both companions use the same voice and tools.
 
-Se requiere acceso a `gpt-live-1.2` y a `gpt-6-luna` para la delegación de herramientas. El audio se envía a OpenAI. Los resultados aprobados pueden incluir datos del sistema y títulos de páginas. [La duración de la sesión y el uso del modelo delegado se cobran por separado](https://developers.openai.com/api/docs/pricing#live-session-duration). El temporizador limita el tiempo, sin establecer un presupuesto monetario. No se ha verificado una política de retención cero. Usá datos ficticios para la demo.
+Monada saves the selected name in `~/.config/monada-assistant/mascot`. If the file is missing or invalid, the app starts with Roko. Switching is disabled during calls, recording, confirmations and action execution.
 
-### Sin clave
+Press **Esc** to cancel a pending decision. With no decision pending, **Esc** ends a Live call or collapses the idle panel. Use **×** or the companion’s context menu to quit.
 
-Podés escribir un comando en cualquier momento en reposo. Para reconocimiento local en español, instalá también eSpeak NG, curl y unzip y ejecutá una vez lo siguiente desde la raíz del proyecto.
+## Try the guided order
+
+1. Click **Tutorial**, then **Confirmar**. Monada opens a practice order for Ana in a separate Chrome window.
+2. Type `Ana` in the customer field and enter `3` for the quantity. Type `revisa` in Monada and confirm. The assistant focuses the incorrect field and explains what to change.
+3. Correct the quantity to `4` and ask for another review, or type `completa el pedido` to let the assistant fill all three fields. Check the proposed changes before confirming.
+4. Edit any field after verification. The check mark disappears until the next successful review.
+
+The exercise runs in memory. It has no server and cannot submit orders. Monada uses a temporary Chrome profile and closes its own browser window on exit. Your usual tabs stay separate.
+
+![Verified practice order with four lunches and a 12:30 delivery](docs/pedido.png)
+
+## Voice options
+
+### GPT-Live 1.2
+
+1. Use headphones and check your default microphone and audio output. Live requires PipeWire’s `pw-record` and `pw-play`.
+2. Select **GPT-Live 1.2** and enter an OpenAI project key in the masked field. Alternatively, set `OPENAI_API_KEY` before launching. The app does not write the key to a file.
+3. Read the notice and select **Conectar**. Wait for the **Live** timer. The microphone stays active during the call.
+4. Try saying “Enseñame a registrar un pedido.” Review each proposal. **Confirmar** runs the action and **Cancelar** returns a cancellation to the model.
+5. Select **Finalizar sesión** to stop recording and playback. Sessions end automatically after five minutes. Restart manually if needed.
+
+The project needs access to `gpt-live-1.2` for voice and `gpt-6-luna` for delegated work. OpenAI receives microphone audio and approved results, which may include system information and page titles. [Session duration and backend usage are billed separately](https://developers.openai.com/api/docs/pricing#live-session-duration). The timer limits duration. It does not enforce a spending cap. Zero data retention has not been verified. Use fictional data for demonstrations.
+
+### Local speech and text
+
+Type a command while idle to use Monada without an API key. For local speech recognition and playback, install eSpeak NG, curl and unzip alongside PipeWire. Then run the setup script once.
 
 ```bash
 ./voz-local.sh
 ```
 
-El script verifica el SHA-256 del [modelo pequeño de Vosk en español](https://alphacephei.com/vosk/models) y lo descomprime en `.models/`, excluida de Git. Para usar otra ubicación, definí `MONADA_MODEL` con la ruta del directorio del modelo. Pulsá **Voz local**, esperá **Escuchando** y hablá. Una pausa, **Terminar** o el límite de 12 segundos cierran el turno. **Voz sí** silencia las respuestas locales al pulsarlo. Este modo reconoce un conjunto de comandos. Las búsquedas y el acceso a GitHub siguen requiriendo internet.
+The script verifies the SHA-256 checksum of the [small Spanish Vosk model](https://alphacephei.com/vosk/models) and extracts it under `.models/`, which Git ignores. Set `MONADA_MODEL` to use a different model directory.
 
-## Qué podés pedir
+Select **Voz local**, wait for **Escuchando**, and say a command in Spanish. A pause, the **Terminar** button or the 12-second limit ends the turn. Select **Voz sí** to mute local replies. Web searches and GitHub still require internet access.
 
-| Ejemplo | Efecto tras confirmar |
+## Supported commands
+
+The examples below use Spanish because the app currently recognizes Spanish commands.
+
+| What to type or say | What happens after confirmation |
 | --- | --- |
-| «Espacio en disco», «memoria disponible», «sistema» | Ejecuta df, free o uname con argumentos fijos y resume la salida. |
-| «Abrí la calculadora», «abrí mis archivos», «abrí el editor» | Solicita abrir Calculadora de GNOME, Nautilus o Editor de texto. |
-| «Anotá comprar café para mañana» | Envía el texto por la entrada estándar a un documento nuevo del editor. El editor puede conservar borradores. |
-| «Busca recetas de pan», «abrí el repositorio» | Abre Google o el proyecto en una ventana independiente de Chrome. |
-| «Baja», «sube», «atrás», «lee el título» | Opera sobre la página gestionada por Muna. |
-| «Iniciar tutorial», «revisa», «completa el pedido» | Abre, revisa o rellena el formulario local de demostración. |
+| `espacio en disco`, `memoria disponible`, `sistema` | Runs `df`, `free` or `uname` with fixed arguments and summarizes the result. |
+| `abrí la calculadora`, `abrí mis archivos`, `abrí el editor` | Requests GNOME Calculator, Files or Text Editor. |
+| `anotá comprar café para mañana` | Sends a note to a new document through standard input. The editor may retain drafts. |
+| `busca recetas de pan`, `abrí el repositorio` | Opens a Google search or the project repository in Chrome. |
+| `baja`, `sube`, `atrás`, `lee el título` | Scrolls, navigates back or reads the title of the managed page. |
+| `iniciar tutorial`, `revisa`, `completa el pedido` | Opens, checks or fills the practice form. |
 
-Muna utiliza un perfil temporal de Chrome. No controla tus pestañas habituales. Al salir, cierra su ventana. La práctica usa un documento local en memoria sin servidor ni envío de pedidos. Completá un campo, decí «revisa» y observá dónde se coloca el foco. Probá con tres almuerzos en lugar de cuatro y después pedí «completa el pedido». Si editás un dato tras la revisión, desaparece la marca de verificación.
+## Architecture and limits
 
-![Formulario de práctica verificado en Chrome](docs/pedido.png)
+- JavaFX displays the companion and action previews. Typed commands, local speech and Live proposals share one allowlist. Free text is limited to note content and search terms. Arbitrary shell execution is unavailable.
+- The [primary Live WebSocket](https://developers.openai.com/api/reference/resources/live/primary-websocket) carries mono PCM16 at 24 kHz. Recording begins after `session.started`. The client requests `session.close`, waits up to five seconds for confirmation and never reconnects automatically.
+- [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation) exposes one structured function, `desktop_action`. The client validates completed calls, deduplicates them and returns each result by `call_id`. Transcripts are for display only.
+- The app can check the three practice fields. It does not capture the screen, share video, learn procedures or operate arbitrary applications. An approved action that has already started may finish after the call ends.
+- Monada does not save audio or conversation history to disk. External applications and service providers have their own retention policies.
 
-## Diseño y límites
-
-- JavaFX mantiene la mascota, la vista previa y la decisión de cada acción. Los comandos escritos, reconocidos por Vosk o propuestos vía Live pasan por la misma lista de acciones. El texto libre solo se usa como contenido de una nota o búsqueda. No se admite una consola arbitraria.
-- [WebSocket primario de Live](https://developers.openai.com/api/reference/resources/live/primary-websocket) con PCM16 mono a 24 kHz. La captura empieza al recibir `session.started`. El cierre solicita `session.close` y espera hasta cinco segundos la confirmación. No hay reconexión automática.
-- [Delegación Responses](https://developers.openai.com/api/docs/guides/live-delegation) con una función estructurada, `desktop_action`. El cliente revisa las llamadas completas, evita duplicados y devuelve el resultado por `call_id` antes de continuar. Las transcripciones son informativas.
-- La app no graba audio en disco, no comparte video ni captura la pantalla. Puede revisar los tres campos del ejercicio. No aprende procedimientos ni opera sobre aplicaciones arbitrarias. Las acciones aprobadas que ya comenzaron pueden terminar aunque cierres la llamada.
-- No se guarda historial de conversaciones en el proyecto. Las aplicaciones externas y los proveedores pueden aplicar sus propias políticas.
-
-## Verificación
+## Verification
 
 ```bash
 ./gradlew test
@@ -67,6 +92,6 @@ Muna utiliza un perfil temporal de Chrome. No controla tus pestañas habituales.
 ./gradlew test -Pgtk --tests '*AppTest'
 ```
 
-Las pruebas predeterminadas usan JavaFX sin pantalla, eventos Live simulados y audio sintético con tuberías locales. La integración requiere el modelo descargado, Chrome, eSpeak NG y FFmpeg. Abre Chrome sin interfaz, comprueba el formulario y ejecuta los diagnósticos reales. La opción GTK abre brevemente el panel en la sesión gráfica. Ninguna prueba automatizada utiliza una clave, abre el micrófono real o inicia una llamada facturable.
+The default suite uses headless JavaFX, simulated Live events and synthetic audio over local pipes. Companion tests save settings in a temporary directory. Integration tests require the downloaded model, Chrome, eSpeak NG and FFmpeg. They exercise the form in headless Chrome and run real diagnostic commands. The GTK option briefly displays the panel on the desktop. Automated tests use neither a real microphone nor a paid API session.
 
-Para validar el servicio real, conectá una sesión con tu clave, preguntá la hora, pedí «espacio en disco», cancelá una vez y luego confirmá una segunda solicitud. Verificá que Muna comunique el resultado, que **Finalizar sesión** apague el micrófono y que la interfaz confirme el cierre. Esta comprobación con el proveedor y hardware reales queda pendiente.
+To check a real call, connect with your key, ask for the time and request `espacio en disco`. Cancel the first proposal and confirm a second request. Verify that the assistant reports the result, **Finalizar sesión** releases the microphone and the panel confirms closure. Validation with the live provider and physical audio hardware is still pending.

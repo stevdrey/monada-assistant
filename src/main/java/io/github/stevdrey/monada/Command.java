@@ -53,7 +53,7 @@ record Command(Action action, String value) {
                 .replaceFirst("^por favor ", "").replaceFirst(" por favor$", "")
                 .replaceFirst("^(?:abre|abri|abrir|inicia|iniciar|muestra|mostra|ejecuta) (?:el |la )?", "");
         return switch (verb) {
-            case "hola", "hola monada", "buenas" -> answer("¡Hola! Soy Muna. ¿Practicamos un pedido o te ayudo con tu equipo?");
+            case "hola", "hola monada", "buenas" -> answer("¡Hola! ¿Practicamos un pedido o te ayudo con tu equipo?");
             case "gracias" -> answer("¡Con gusto! Estoy aquí cuando me necesités.");
             case "que hora es", "hora", "dime la hora" ->
                     answer("Son las " + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")) + ".");
@@ -87,10 +87,10 @@ record Command(Action action, String value) {
             case NOTE -> "Escribir en un documento nuevo del editor de GNOME\n“" + value + "”";
             case SEARCH -> "Buscar en Google desde una ventana independiente\n“" + value + "”";
             case GITHUB -> "Abrir github.com/stevdrey/monada-assistant en Chrome";
-            case DOWN -> "Bajar en la página de Muna";
-            case UP -> "Subir en la página de Muna";
-            case BACK -> "Volver a la página anterior de Muna";
-            case READ_TITLE -> "Leer el título de la página de Muna. Puede incluir tu búsqueda.";
+            case DOWN -> "Bajar en la página de Monada";
+            case UP -> "Subir en la página de Monada";
+            case BACK -> "Volver a la página anterior de Monada";
+            case READ_TITLE -> "Leer el título de la página de Monada. Puede incluir tu búsqueda.";
             case LESSON -> "Abrir la práctica de pedidos con datos ficticios";
             case CHECK -> "Revisar los campos de la práctica local";
             case DEMONSTRATE -> "Rellenar los campos de la práctica con Ana, 4 almuerzos y las 12:30. Se reemplazarán tus respuestas.";

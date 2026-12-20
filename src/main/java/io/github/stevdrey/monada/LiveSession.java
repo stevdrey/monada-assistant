@@ -14,6 +14,7 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
         Process open(boolean record, int rate) throws IOException;
     }
 
+    private final Mascot mascot;
     private final Devices devices;
     private final LiveProtocol.Events ui;
     private final LiveProtocol protocol = new LiveProtocol(this::enqueue, this);
@@ -26,9 +27,10 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
     private volatile Process microphone;
     private volatile Process speaker;
 
-    LiveSession(LiveProtocol.Events ui) { this(ui, Sound::pipe); }
+    LiveSession(Mascot mascot, LiveProtocol.Events ui) { this(mascot, ui, Sound::pipe); }
 
-    LiveSession(LiveProtocol.Events ui, Devices devices) {
+    LiveSession(Mascot mascot, LiveProtocol.Events ui, Devices devices) {
+        this.mascot = mascot;
         this.ui = ui;
         this.devices = devices;
     }
@@ -54,7 +56,7 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
             ws.abort();
             return;
         }
-        protocol.start();
+        protocol.start(mascot);
         Thread.startVirtualThread(() -> {
             try {
                 while (!finished.get()) {

@@ -5,35 +5,63 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.junit.jupiter.api.Test;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AppTest {
-    @Test void petAndConfirmation() throws Exception {
+    @Test void petAndConfirmation(@TempDir Path home) throws Exception {
+        var file = home.resolve("profile/mascot");
         var done = new CompletableFuture<Void>();
         Platform.startup(() -> {});
         Platform.runLater(() -> {
             try {
-                var app = new AssistantApp();
+                var app = new AssistantApp(file);
                 var window = new Stage();
                 app.start(window);
                 var scene = window.getScene();
-                var pet = (Muna)scene.getRoot().lookup("Muna");
+                var pet = (PetCanvas)scene.getRoot().lookup("PetCanvas");
                 assertNotNull(pet);
                 pet.draw(0);
-                snapshot(scene,"pet");
+                snapshot(scene,"roko-pet");
                 click(pet);
                 scene.getRoot().applyCss();
                 scene.getRoot().layout();
+                var picker = (MenuButton)scene.getRoot().lookup(".name");
+                assertEquals("Roko",picker.getText());
+                snapshot(scene,"roko");
+                var draft = (TextField)scene.getRoot().lookup(".text-field");
+                draft.setText("sistema");
+                picker.show();
+                var popup = Window.getWindows().stream()
+                        .filter(w -> w instanceof ContextMenu && w.isShowing()).findFirst().orElseThrow();
+                snapshot(popup.getScene(),"options");
+                picker.getItems().get(1).fire();
+                picker.hide();
+                assertEquals("Muna",picker.getText());
+                assertEquals(Mascot.MUNA,Mascot.load(file));
+                assertEquals("sistema",draft.getText());
+                draft.clear();
                 snapshot(scene,"muna");
+                click(pet);
+                snapshot(scene,"pet");
+                click(pet);
+                picker.getItems().getFirst().fire();
+                assertEquals(Mascot.ROKO,Mascot.load(file));
+                assertEquals("Roko",picker.getText());
                 button(scene, "Voz sí").fire();
                 button(scene, "Tutorial").fire();
                 assertTrue(button(scene, "Confirmar").isVisible());
                 assertTrue(pet.waiting);
+                assertTrue(picker.isDisabled());
+                picker.getItems().get(1).fire();
+                assertEquals("Roko",picker.getText());
                 snapshot(scene, "review");
                 button(scene, "Cancelar").fire();
                 assertFalse(pet.waiting);
@@ -41,10 +69,17 @@ class AppTest {
                 assertTrue(button(scene,"Conectar").isVisible());
                 snapshot(scene, "live");
                 button(scene, "Cancelar").fire();
+                picker.getItems().get(1).fire();
                 click(pet);
                 assertTrue(window.getWidth() <= 108);
                 app.stop();
+                var reopened = new AssistantApp(file);
+                var next = new Stage();
+                reopened.start(next);
                 window.hide();
+                assertTrue(next.getScene().getRoot().lookup("PetCanvas").getAccessibleText().startsWith("Muna"));
+                reopened.stop();
+                next.hide();
                 done.complete(null);
             } catch (Throwable e) { done.completeExceptionally(e); }
         });
@@ -52,7 +87,7 @@ class AppTest {
         finally { Platform.exit(); }
     }
 
-    private void click(Muna pet) {
+    private void click(PetCanvas pet) {
         pet.fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED,0,0,0,0,MouseButton.PRIMARY,1,
                 false,false,false,false,false,false,false,false,false,true,null));
     }
@@ -68,6 +103,7 @@ class AppTest {
         pulse.play();
         Platform.enterNestedEventLoop(pulse);
         assertEquals(scene.getWidth(), scene.getWindow().getWidth(), 1);
+        if (scene.getRoot().lookup("PetCanvas") instanceof PetCanvas pet) pet.draw(0);
         var params = new javafx.scene.SnapshotParameters();
         params.setFill(javafx.scene.paint.Color.TRANSPARENT);
         var image = scene.getRoot().snapshot(params, null);
