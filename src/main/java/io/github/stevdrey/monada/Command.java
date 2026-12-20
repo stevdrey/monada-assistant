@@ -10,7 +10,12 @@ record Command(Action action, String value) {
     enum Action {
         ANSWER, DISK, MEMORY, SYSTEM, CALCULATOR, EDITOR, NOTE, FILES,
         SEARCH, GITHUB, DOWN, UP, BACK, READ_TITLE,
-        LESSON, CHECK, DEMONSTRATE, PLANE_START, PLANE_NEXT, PLANE_REPEAT;
+        LESSON, CHECK, DEMONSTRATE, PLANE_START, PLANE_NEXT, PLANE_REPEAT,
+        CLASS_WATCH, CLASS_PAUSE, CLASS_RESUME, CLASS_REPEAT;
+
+        boolean classroom() {
+            return this == CLASS_WATCH || this == CLASS_PAUSE || this == CLASS_RESUME || this == CLASS_REPEAT;
+        }
 
         boolean airplane() {
             return this == PLANE_START || this == PLANE_NEXT || this == PLANE_REPEAT;
@@ -102,6 +107,10 @@ record Command(Action action, String value) {
             case PLANE_START -> "Abrir o retomar un avión sin texturas en una ventana de práctica de Blender.";
             case PLANE_NEXT -> "Añadir la siguiente pieza del avión en la ventana de práctica de Blender.";
             case PLANE_REPEAT -> "Volver a señalar la pieza actual del avión en Blender, sin añadir objetos.";
+            case CLASS_WATCH -> "Ver la demostración del avión y luego practicar en Blender.";
+            case CLASS_PAUSE -> "Pausar la clase de Blender.";
+            case CLASS_RESUME -> "Continuar la clase de Blender.";
+            case CLASS_REPEAT -> "Repetir la explicación actual.";
             case CHECK -> "Revisar los campos de la práctica local";
             case DEMONSTRATE -> "Rellenar los campos de la práctica con Ana, 4 almuerzos y las 12:30. Se reemplazarán tus respuestas.";
         };

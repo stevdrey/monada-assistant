@@ -18,9 +18,9 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
     private final boolean airplane;
     private final Devices devices;
     private final LiveProtocol.Events ui;
-    private final LiveProtocol protocol = new LiveProtocol(this::enqueue, this);
+    private final LiveOutbox outbound = new LiveOutbox();
+    private final LiveProtocol protocol = new LiveProtocol(this::enqueue, this, outbound::audio);
     private final BlockingQueue<byte[]> playback = new ArrayBlockingQueue<>(160);
-    private final BlockingQueue<String> outbound = new ArrayBlockingQueue<>(50);
     private final StringBuilder message = new StringBuilder();
     private final AtomicBoolean finished = new AtomicBoolean();
     private volatile boolean stopping;
@@ -66,8 +66,9 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
         Thread.startVirtualThread(() -> {
             try {
                 while (!finished.get()) {
-                    var event = outbound.poll(1, TimeUnit.SECONDS);
-                    if (event != null) ws.sendText(event, true).orTimeout(5, TimeUnit.SECONDS).join();
+                    var event = outbound.take();
+                    if (event == null) return;
+                    ws.sendText(event, true).orTimeout(5, TimeUnit.SECONDS).join();
                 }
             } catch (Exception failure) {
                 end("Se perdió la conexión con GPT-Live.");
@@ -77,9 +78,10 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
     }
 
     void explainStep(String result) { protocol.explainStep(result); }
+    void classCue(String cue) { protocol.classCue(cue); }
 
     private void enqueue(String event) {
-        if (!outbound.offer(event)) end("La red no pudo mantener el ritmo del audio.");
+        if (!outbound.control(event)) end("No se pudo enviar la cola de órdenes a GPT-Live.");
     }
 
     @Override public CompletionStage<?> onText(WebSocket ws, CharSequence text, boolean last) {
@@ -127,8 +129,8 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
     private void record() {
         try (var stream = microphone.getInputStream()) {
             while (!stopping) {
-                byte[] chunk = stream.readNBytes(1920);
-                if (chunk.length < 1920) break;
+                byte[] chunk = stream.readNBytes(LiveOutbox.FRAME_BYTES);
+                if (chunk.length < LiveOutbox.FRAME_BYTES) break;
                 if (!stopping) protocol.microphone(chunk);
             }
         } catch (IOException ignored) {
@@ -150,6 +152,11 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
             // Closing the output pipe interrupts playback.
         }
         if (!stopping) end("No pude reproducir la respuesta de voz.");
+    }
+
+    @Override public void audioLimited() {
+        outbound.backoff();
+        caption(false, " Ajustando el envío de audio. Si no te escuché, repetí la frase.");
     }
 
     @Override public void audio(byte[] pcm) {
@@ -176,6 +183,7 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
         if (!finished.compareAndSet(false, true)) return;
         stopping = true;
         stopDevices();
+        outbound.shutdown();
         if (socket != null) socket.abort();
         ui.ended(status);
     }
@@ -184,8 +192,10 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
         if (stopping) return;
         stopping = true;
         stopDevices();
-        outbound.clear();
-        protocol.close();
+        synchronized (protocol) {
+            outbound.clear();
+            protocol.close();
+        }
         if (microphone == null) end("Conexión cancelada.");
         else CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS).execute(() ->
                 end("Micrófono apagado. No se recibió confirmación de cierre."));

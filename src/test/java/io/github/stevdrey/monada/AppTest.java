@@ -94,9 +94,9 @@ class AppTest {
                 snapshot(scene, "visual-key");
                 button(scene, "Cancelar").fire();
                 environment.put("OPENAI_API_KEY", "env-fixture");
-                button(scene,"Avión").fire();
-                snapshot(scene, "plane-consent");
-                assertTrue(button(scene,"Abrir y conectar").isVisible());
+                button(scene,"GPT-Live 1.2").fire();
+                snapshot(scene, "voice-consent");
+                assertTrue(button(scene,"Conectar").isVisible());
                 assertFalse(password.isVisible());
                 button(scene,"Cancelar").fire();
                 assertTrue(tokens.isEmpty());

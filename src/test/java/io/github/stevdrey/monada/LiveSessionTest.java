@@ -13,7 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class LiveSessionTest implements LiveProtocol.Events {
     private final BlockingQueue<JsonObject> wire = new LinkedBlockingQueue<>();
     private final Map<Boolean,Process> devices = new HashMap<>();
-    private int ready, ended;
+    private int ready;
+    private volatile int ended;
 
     @Override public void ready() { ready++; }
     @Override public void ended(String message) { ended++; }
@@ -61,6 +62,52 @@ class LiveSessionTest implements LiveProtocol.Events {
             session.onClose(socket,1000,"");
             assertEquals(1,ended);
         } finally {
+            session.close();
+            devices.values().forEach(Process::destroyForcibly);
+        }
+    }
+
+    @Test @Timeout(10)
+    void delayedSocketKeepsLessonAndClosesWithoutDrainingStaleAudio() throws Exception {
+        var session = new LiveSession(Mascot.ROKO, this, (record, rate) -> {
+            var device = Sound.process("/usr/bin/cat").start();
+            devices.put(record, device);
+            return device;
+        });
+        var stalled = new CompletableFuture<WebSocket>();
+        var audio = new CompletableFuture<WebSocket>();
+        WebSocket socket = (WebSocket) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class[]{WebSocket.class}, (proxy, method, args) -> {
+                    if (!method.getName().equals("sendText")) return null;
+                    var event = JsonParser.parseString(args[0].toString()).getAsJsonObject();
+                    wire.add(event);
+                    return switch (event.get("type").getAsString()) {
+                        case "session.start" -> stalled;
+                        case "session.input_audio.append" -> audio;
+                        default -> CompletableFuture.completedFuture(proxy);
+                    };
+                });
+        try {
+            session.onOpen(socket);
+            assertEquals("session.start", take().get("type").getAsString());
+            session.onText(socket, "{\"type\":\"session.started\"}", true);
+            var mic = devices.get(true).getOutputStream();
+            mic.write(new byte[1920 * 600]);
+            mic.flush();
+            session.classCue("Fuselaje");
+            assertEquals(0, ended);
+            stalled.complete(socket);
+            assertEquals("session.commentary.append", take().get("type").getAsString());
+            assertEquals("session.input_audio.append", take().get("type").getAsString());
+            session.close();
+            audio.complete(socket);
+            assertEquals("session.close", take().get("type").getAsString());
+            session.onText(socket, "{\"type\":\"session.closed\"}", true);
+            assertEquals(1, ended);
+            assertTrue(wire.isEmpty());
+        } finally {
+            stalled.complete(socket);
+            audio.complete(socket);
             session.close();
             devices.values().forEach(Process::destroyForcibly);
         }

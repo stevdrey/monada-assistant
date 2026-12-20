@@ -30,19 +30,38 @@ Press **Esc** to cancel a pending decision. With no decision pending, **Esc** en
 
 ## Build a plane in Blender with GPT-Live 1.2
 
-Run `./monada --avion` or select **Avión** in the expanded panel. The lesson uses the installed `/usr/bin/blender` (tested with Blender 5.3.1 on Fedora). It runs without a Blender add-on.
+Use the regular **GPT-Live 1.2** button or run `./monada --voz`. Connect with headphones and say “Quiero aprender cómo hacer un avión sencillo en Blender. Mostrame primero y después dejame practicar.” Connecting starts a paid voice session. Blender opens when you ask for the class. A single spoken request starts the full demonstration, without a confirmation for each part.
 
-1. Use headphones. Choose **Abrir y conectar** or **Guardar y abrir** to start a paid voice session and open or resume a separate Blender practice window. The first demonstration builds the fuselage.
-2. Look for the orange selection outline and the menu path and shortcuts in the lower-left corner of the 3D viewport. The practice window uses English menus. Try asking “¿Dónde encuentro Add y para qué sirve S Y?” The tutor explains in Spanish.
-3. Say “Mostrame la siguiente pieza” and review the proposed action. Choose **Confirmar** or **Cancelar**. You can also click **Siguiente pieza** directly to approve one step. **Repetir** selects the same part and restores its view without adding geometry.
-4. After the fuselage, build the canopy, wings, tail, landing gear and propeller. The examples show how to make similar shapes by hand. Monada creates the geometry directly. Return to **Layout** and **Object Mode** before continuing.
-5. Use **File → Save As** in Blender to keep your work. **Finalizar sesión** stops voice. The five-minute call limit also applies here. Reopen **Avión** to resume while Monada and the practice window remain open. Closing the practice window and starting again creates a fresh lesson.
+### Watch the demonstration
 
-![Completed untextured trainer with a two-blade propeller](docs/airplane.png)
+Monada launches a dedicated factory-startup Blender window. Watch the green pointer, orange click indicator and highlighted menu choices. Blender receives clicks and keyboard events through its own window. The lower-left panel shows the current command. GPT-Live gets a narration cue for each part. Timing is paced locally and speech can lag behind the visuals.
 
-The [editable reference model](examples/Monada-Airplane.blend) contains 19 untextured mesh objects. It is independent of the interactive lesson.
+![The tutor pointing at Add, Mesh, UV Sphere in the 3D viewport](docs/blender-menu.png)
 
-The **Avión** session allows only start, next and repeat. A private pipe sends fixed commands to the Blender instance launched by Monada. Blender reports the current step and the local lesson text. GPT-Live receives voice and step information. The model cannot issue arbitrary Python commands, see the screen, inspect other projects or verify manual edits. The separate visual guide remains read-only. To practice offline, type `avión`, `siguiente pieza` or `repetir pieza` in the idle panel and confirm each action.
+The demonstration builds seven simple parts from cubes and UV spheres. It checks each primitive and transformation before continuing. Say “Pausá la clase”, “Continuá la clase” or “Repetí la explicación”. You can also use the panel controls. Pausing does not stop the microphone or billing. Use **Finalizar sesión** to disconnect.
+
+![The completed seven-part demonstration plane](docs/blender-demo.png)
+
+### Practice in a new scene
+
+Blender's [event simulation mode](https://github.com/blender/blender/blob/main/source/blender/windowmanager/intern/wm_event_system.cc) suppresses normal input. Monada closes only the demonstration process and opens a regular, interactive Blender instance with the same reference model. Your existing Blender projects are separate.
+
+1. In the top-right corner beside **Monada · Referencia**, click the two-page scene icon and choose **New** for an empty scene. Keep the reference scene in this project. **File → New** would replace the project and end the practice helper.
+2. Put the pointer in the 3D viewport. In **Object Mode**, use **Shift A → Mesh → UV Sphere**. Enter **S X 0.55** and press **Enter**, then **S Y 2.8**, then **S Z 0.55**, confirming each command. The panel checks the active primitive and shows the next shortcut.
+3. Build the canopy, wings, horizontal tail, fin, propeller and hub in order. Monada checks the primitive's mesh counts and local transform against the recipe. It does not create or modify objects in your practice scene. Use the default primitive settings and keep the 3D cursor at the origin.
+4. Save both scenes with **File → Save As**. Calls end after five minutes. If you run out of time during practice, leave Blender and Monada open, reconnect and ask to continue the airplane class. Selecting **Finalizar sesión** during the demonstration closes the simulated window.
+
+If a call drops, Monada pauses the demonstration for up to two minutes. Reconnect and say “Continuá la clase del avión” to hear the current step again. The editable practice window stays open even if Monada exits. Save your work in Blender.
+
+![The student working on the first sphere with a keyboard hint](docs/blender-practice.png)
+
+The class targets `/usr/bin/blender` 5.3.1 on Fedora, the English factory layout and a 1220 × 800 window. Different menu layouts or display scales can interrupt the demonstration. A private pipe carries fixed commands and lesson cues. This workflow shares voice and lesson progress with OpenAI, without sending screenshots, arbitrary code or project data. The visual guide remains separate.
+
+### Optional six-step model
+
+Run `./monada --avion` for the earlier button-driven example with landing gear. **Siguiente pieza** adds a part, and **Repetir** highlights the current part. The [editable reference model](examples/Monada-Airplane.blend) contains 19 untextured mesh objects. For a local version, type `avión`, `siguiente pieza` or `repetir pieza` in the idle panel and confirm each action.
+
+![The optional trainer model with a two-blade propeller](docs/airplane.png)
 
 ## Try the guided order
 
@@ -95,6 +114,8 @@ Visual sharing targets Fedora GNOME on Wayland with the GNOME desktop portal, Ch
 5. Select **Finalizar sesión** to stop recording and playback. Sessions end automatically after five minutes. Restart manually if needed.
 
 The project needs access to `gpt-live-1.2` for voice and `gpt-6-luna` for delegated work. OpenAI receives microphone audio and approved results, which may include system information and page titles. [Session duration and backend usage are billed separately](https://developers.openai.com/api/docs/pricing#live-session-duration). The timer limits duration. It does not enforce a spending cap. Zero data retention has not been verified. Use fictional data for demonstrations.
+
+Monada paces audio frames at 40 ms intervals on the [Live WebSocket](https://developers.openai.com/api/reference/resources/live/primary-websocket). It prioritizes session commands, tool results and class cues. When more than 400 ms of audio queues up, the oldest frames are discarded. You may need to repeat a phrase. If Live reports an input audio rate limit, Monada pauses audio transmission for a second and keeps processing commands. A fourth rejection ends the call. Reconnection always requires user action.
 
 #### API key lookup and storage
 
@@ -152,7 +173,7 @@ The examples below use Spanish because the app currently recognizes Spanish comm
 
 The default suite uses headless JavaFX, simulated Live events and synthetic audio over local pipes. UI tests use temporary directories, fictional credentials and a simulated connection to verify key lookup and persistence across restarts. Integration tests require the downloaded model, Chrome, eSpeak NG and FFmpeg. They exercise the form in headless Chrome and run real diagnostic commands. The GTK option briefly displays the panel on the desktop. Automated tests use neither a real microphone nor a paid API session.
 
-When Blender is installed, the integration suite builds all six steps in a disposable background instance. It verifies repetition, the Edit Mode guard, closed mesh volumes, absence of materials and the saved reference model.
+When Blender is installed, the integration suite builds all six steps in a disposable background instance. It verifies repetition, the Edit Mode guard, closed mesh volumes, absence of materials and the saved reference model. A separate background test creates a new student scene, walks through the seven-part recipe and checks that progress only advances after the required transforms. The native menu demonstration requires a desktop session.
 
 Visual integration tests require the helper dependencies and `fc-match`. They use generated images, a synthetic GStreamer source, simulated accessibility events and two local WebRTC peers with simulated audio. The tests do not grant access to a real window. To run just the local privacy tests, use `/usr/bin/python3 -I -B src/test/python/test_screen_guard.py`.
 
@@ -170,4 +191,4 @@ The original missed stop could not be attributed to one cause. A local replay of
 
 In these three checks both media tracks ended and the client received a session close acknowledgment. The temporary test harness checked for a magenta stripe on the fictional prompt at the input to the sender. This checks the specific fixture only. It cannot rule out other missed secrets.
 
-To check a real call, connect with your key, ask for the time and request `espacio en disco`. Cancel the first proposal and confirm a second request. Verify that the assistant reports the result, **Finalizar sesión** releases the microphone and the panel confirms closure. Validation with the live provider and physical audio hardware is still pending.
+To check a real call, connect with your key, ask for the time and request `espacio en disco`. Cancel the first proposal and confirm a second request. Verify that the assistant reports the result, **Finalizar sesión** releases the microphone and the panel confirms closure. For the airplane class, check that the spoken request opens Blender, each part is narrated, and the two-page scene icon opens an empty scene for practice. Test with headphones to avoid microphone feedback.

@@ -40,7 +40,12 @@ public final class AssistantApp extends Application {
     private final Button local = button("Voz local", "soft", this::listen);
     private final Button live = button("GPT-Live 1.2", "primary", () -> toggleLive(false));
     private final Button visual = button("Guía visual", "chip", () -> toggleLive(true));
-    private final Button airplane = button("Avión", "chip", () -> beginLive(false, true));
+    private boolean classPaused;
+    private final FlightClass classroom = new FlightClass();
+    private final Button pauseClass = button("Pausar", "soft", () -> controlClass(
+            classPaused ? Command.Action.CLASS_RESUME : Command.Action.CLASS_PAUSE));
+    private final Button repeatClass = button("Repetir", "soft", () -> controlClass(Command.Action.CLASS_REPEAT));
+    private final HBox classActions = new HBox(8,pauseClass,repeatClass);
     private final Button nextPiece = button("Siguiente pieza", "primary", () -> teach(Command.Action.PLANE_NEXT));
     private final Button repeatPiece = button("Repetir", "soft", () -> teach(Command.Action.PLANE_REPEAT));
     private final HBox lessonActions = new HBox(8,nextPiece,repeatPiece);
@@ -114,9 +119,10 @@ public final class AssistantApp extends Application {
         stage.setX(bounds.getMaxX() - 136);
         stage.setY(bounds.getMaxY() - 132);
         stage.show();
-        if (getParameters() != null && getParameters().getRaw().contains("--avion")) {
+        if (getParameters() != null && (getParameters().getRaw().contains("--avion")
+                || getParameters().getRaw().contains("--voz"))) {
             collapse();
-            beginLive(false, true);
+            beginLive(false, getParameters().getRaw().contains("--avion"));
         }
     }
 
@@ -176,10 +182,9 @@ public final class AssistantApp extends Application {
         VBox.setVgrow(bubble, Priority.ALWAYS);
         message.textProperty().addListener((o,old,next) -> bubble.setVvalue(session != null && pending == null ? 1 : 0));
 
-        shortcuts.getChildren().addAll(visual,airplane,shortcut("Tutorial","tutorial"),
+        shortcuts.getChildren().addAll(visual,shortcut("Tutorial","tutorial"),
                 shortcut("Disco","disco"),shortcut("Ayuda","ayuda"));
         visual.setTooltip(new Tooltip("Compartir una ventana con GPT-Live 1.2"));
-        airplane.setTooltip(new Tooltip("Modelar un avión en Blender con GPT-Live 1.2"));
         text.setPromptText("Escribí un comando…");
         text.setOnAction(e -> submit());
         HBox.setHgrow(text,Priority.ALWAYS);
@@ -188,7 +193,7 @@ public final class AssistantApp extends Application {
         composer.getChildren().addAll(text,send);
         key.setPromptText("Clave de API de OpenAI");
         key.setOnAction(e -> { if (consent) approve(); });
-        for (Button button : new Button[]{live,local,accept,reject,nextPiece,repeatPiece}) {
+        for (Button button : new Button[]{live,local,accept,reject,nextPiece,repeatPiece,pauseClass,repeatClass}) {
             button.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(button,Priority.ALWAYS);
         }
@@ -196,7 +201,7 @@ public final class AssistantApp extends Application {
         local.setPrefWidth(135);
         accept.setPrefWidth(170);
         reject.setPrefWidth(135);
-        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,lessonActions,voiceActions);
+        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,lessonActions,classActions,voiceActions);
         refresh();
     }
 
@@ -280,6 +285,10 @@ public final class AssistantApp extends Application {
             return;
         }
         sound.silence();
+        if (reply != null && session != null && !planeMode && command.action().classroom()) {
+            reply.accept(controlClass(command.action()));
+            return;
+        }
         if (command.action() == Command.Action.ANSWER) {
             show(command.value());
             if (!muted) sound.speak(command.value());
@@ -289,6 +298,20 @@ public final class AssistantApp extends Application {
         callback = reply;
         show((reply == null ? "" : "Se compartirá el resultado con GPT-Live.\n") + command.preview());
         if (!muted && session == null) sound.speak("Revisá la acción y confirmá en pantalla.");
+    }
+
+    private String controlClass(Command.Action action) {
+        var call = session;
+        if (call == null || ending || planeMode) return "La clase no está disponible.";
+        String result = classroom.control(action, cue -> Platform.runLater(() -> {
+            if (session != call || ending) return;
+            if (pending == null && !busy) show(cue);
+            call.classCue(cue);
+        }));
+        if (action != Command.Action.CLASS_REPEAT) classPaused = action == Command.Action.CLASS_PAUSE;
+        pauseClass.setText(classPaused ? "Continuar" : "Pausar");
+        show(result);
+        return result;
     }
 
     private void teach(Command.Action action) {
@@ -377,6 +400,7 @@ public final class AssistantApp extends Application {
         sound.silence();
         if (session != null) {
             ending = true;
+            classroom.disconnect();
             pending = null;
             callback = null;
             timer.stop();
@@ -402,7 +426,7 @@ public final class AssistantApp extends Application {
                 ? "Abrir o retomar el avión en Blender. GPT-Live 1.2 recibe tu voz y el paso de la lección. Sin captura de pantalla. Con costo, máx. 5 min."
                 : visualConsent
                 ? "Elegí una ventana. Al compartir, OpenAI recibe voz e imágenes. Tiene costo (máx. 5 min). El filtro puede fallar. Ocultá claves y accesos."
-                : "OpenAI recibirá tu voz y los resultados aprobados. Live y su modelo delegado tienen costo. Máximo 5 min.";
+                : "OpenAI recibe voz y resultados. Con costo, máx. 5 min. Si pedís la clase del avión por voz, Blender se abre y la demostración avanza sola.";
         show(details + (needsKey ? "\nLa clave se guardará sin cifrar en tu perfil local." : "\nUsá auriculares."));
         if (needsKey) key.requestFocus();
     }
@@ -443,7 +467,7 @@ public final class AssistantApp extends Application {
                     if (ending) return;
                     since = System.nanoTime();
                     timer.playFromStart();
-                    show("En línea. Podés hablar con " + mascot.displayName + ".");
+                    show(planeMode ? "En línea." : "En línea. Probá decir «Quiero aprender a hacer un avión sencillo en Blender».");
                     if (planeMode) teach(Command.Action.PLANE_START);
                 });
             }
@@ -464,12 +488,13 @@ public final class AssistantApp extends Application {
             @Override public void ended(String status) {
                 update(() -> {
                     timer.stop();
+                    String recovery = ending ? "" : classroom.interrupted();
                     session = null;
                     ending = false;
                     pending = null;
                     callback = null;
                     caption = "";
-                    show(status);
+                    show(status + recovery);
                 });
             }
         }, Sound::pipe, planeMode);
@@ -516,6 +541,7 @@ public final class AssistantApp extends Application {
         visible(bubble,guide == null);
         visible(voiceActions,guide == null);
         visible(lessonActions,planeMode && online && since > 0 && !choosing && !ending);
+        visible(classActions,online && !planeMode && !choosing && !ending && classroom.active());
         lessonActions.setDisable(busy);
         picker.setDisable(!idle);
         visible(shortcuts,idle);
@@ -547,6 +573,7 @@ public final class AssistantApp extends Application {
     }
 
     @Override public void stop() {
+        classroom.close();
         key.clear();
         if (guide != null) guide.stopGuide();
         if (session != null) session.close();

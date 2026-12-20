@@ -12,6 +12,7 @@ final class LiveProtocol {
     interface Events {
         void ready();
         void audio(byte[] pcm);
+        default void audioLimited() { }
         void caption(boolean user, String delta);
         void propose(Command command, Consumer<String> result);
         void ended(String message);
@@ -20,12 +21,15 @@ final class LiveProtocol {
     private final Gson json = new Gson();
     private final Consumer<String> send;
     private final Events events;
+    private final Consumer<byte[]> audio;
     private final Set<String> calls = new HashSet<>();
     private final Map<String, String> responses = new HashMap<>();
     private boolean started;
     private boolean closing;
+    private int audioLimits;
 
-    LiveProtocol(Consumer<String> send, Events events) {
+    LiveProtocol(Consumer<String> send, Events events, Consumer<byte[]> audio) {
+        this.audio = audio;
         this.send = send;
         this.events = events;
     }
@@ -37,12 +41,15 @@ final class LiveProtocol {
     void start(Mascot mascot, boolean airplane) {
         airplaneOnly = airplane;
         var names = Arrays.stream(Command.Action.values()).filter(a -> a != Command.Action.ANSWER)
-                .filter(a -> !airplane || a.airplane()).toList();
-        String tutorial = "PLANE_START abre o retoma el avión de Blender. PLANE_NEXT añade una pieza "
+                .filter(a -> airplane ? a.airplane() : !a.airplane()).toList();
+        String tutorial = airplane ? "PLANE_START abre o retoma el avión de Blender. PLANE_NEXT añade una pieza "
                 + "si el usuario pide seguir. PLANE_REPEAT vuelve a señalar la pieza actual. "
-                + "Usá value vacío. Tras el resultado explicá la ruta de menú y el atajo en voz alta y esperá.";
+                + "Usá value vacío. Tras el resultado explicá la ruta de menú y el atajo en voz alta y esperá."
+                : "Cuando el usuario pida aprender a hacer un avión en Blender, usá CLASS_WATCH, incluso si "
+                + "no dice abrir. CLASS_PAUSE pausa, CLASS_RESUME continúa y CLASS_REPEAT repite la explicación. "
+                + "No uses LESSON para Blender. Las acciones CLASS tienen consentimiento inicial y value vacío.";
         var tool = of("type","function", "name","desktop_action", "strict",true,
-                "description","Propone una sola acción. Requiere aprobación visual. " + tutorial
+                "description","Una sola acción. Aprobación visual salvo CLASS. " + tutorial
                         + (airplane ? "" : " NOTE escribe un documento nuevo. SEARCH busca en Google. "
                         + "LESSON inicia la práctica, CHECK guía y DEMONSTRATE rellena el pedido ficticio."),
                 "parameters",of("type","object", "additionalProperties",false, "required",List.of("action","value"),
@@ -58,11 +65,16 @@ final class LiveProtocol {
                 + "está cada opción y para qué sirve. Contestá dudas sin avanzar. Delegá avanzar o repetir "
                 + "solo cuando te lo pidan. Una pieza por turno. No ves la pantalla."
                 : "Delegá al backend las consultas del equipo, acciones de escritorio, notas, navegación, "
-                + "práctica de pedidos y el tutorial del avión en Blender. No ves la pantalla.";
+                + "práctica de pedidos y la clase de avión en Blender. Si te dicen que quieren aprender "
+                + "a modelar un avión, delegá CLASS_WATCH de inmediato. No te quedés en instrucciones verbales. "
+                + "La demostración avanza sola. Narrá cada comentario de clase en menos de doce segundos, "
+                + "pronunciando teclas y números, sin pedir confirmación ni invocar herramientas. "
+                + "Después el alumno crea su escena y practica. Delegá pausar, continuar o repetir si te lo piden. "
+                + "No ves la pantalla. No confundás preguntas sobre las herramientas con órdenes.";
         send.accept(json.toJson(of("type","session.start", "event_id","start",
                 "session",of("model","gpt-live-1.2",
                         "instructions","Sos " + mascot.displayName + ", asistente de escritorio. Hablá brevemente en español. "
-                                + role + " Pedí confirmar en pantalla para cada acción delegada. "
+                                + role + " Pedí confirmar en pantalla las acciones que no sean CLASS. "
                                 + "Nunca afirmés que una acción se realizó antes del resultado.",
                         "audio",of("format",of("type","audio/pcm","rate",24000), "output",of("voice","marin")),
                         "delegation",of("type","responses","responses",backend)))));
@@ -70,25 +82,53 @@ final class LiveProtocol {
 
     synchronized void explainStep(String result) {
         if (!started || closing || !airplaneOnly) return;
+        narrate("session.thinking.append", "El alumno pulsó un botón de Monada. Resultado local: " + result
+                + " Explicalo ahora en voz alta. No llames a herramientas. Esperá al alumno.");
+    }
+
+    synchronized void classCue(String cue) {
+        if (!started || closing || airplaneOnly) return;
+        narrate("session.commentary.append", cue);
+    }
+
+    private void narrate(String type, String content) {
         JsonObject event = new JsonObject();
-        event.addProperty("type", "session.thinking.append");
+        event.addProperty("type", type);
         event.addProperty("event_id", UUID.randomUUID().toString());
         event.add("delegation_id", com.google.gson.JsonNull.INSTANCE);
-        event.addProperty("content", "El alumno pulsó un botón de Monada. Resultado local: " + result
-                + " Explicalo ahora en voz alta. No llames a herramientas. Esperá al alumno.");
+        event.addProperty("content", content);
         send.accept(event.toString());
     }
 
     synchronized void microphone(byte[] pcm) {
         if (started && !closing && pcm.length > 0 && pcm.length % 2 == 0) {
-            send.accept(json.toJson(of("type","session.input_audio.append",
-                    "audio", Base64.getEncoder().encodeToString(pcm))));
+            audio.accept(pcm);
         }
+    }
+
+    static String audioEvent(byte[] pcm) {
+        var event = new JsonObject();
+        event.addProperty("type", "session.input_audio.append");
+        event.addProperty("audio", Base64.getEncoder().encodeToString(pcm));
+        return event.toString();
     }
 
     synchronized void accept(String data) {
         JsonObject event = JsonParser.parseString(data).getAsJsonObject();
         String type = event.get("type").getAsString();
+        if (type.equals("error") && event.has("error") && event.get("error").isJsonObject()) {
+            var code = event.getAsJsonObject("error").get("code");
+            if (code != null && code.isJsonPrimitive() && code.getAsString().equals("input_audio_rate_limit_exceeded")) {
+                if (closing) return;
+                if (started && ++audioLimits <= 3) {
+                    events.audioLimited();
+                } else {
+                    closing = true;
+                    events.ended("GPT-Live limitó el envío de audio. Micrófono apagado.");
+                }
+                return;
+            }
+        }
         if (type.equals("session.closed") || type.equals("error")) {
             closing = true;
             events.ended(type.equals("error") ? "OpenAI rechazó la solicitud. Revisá tu acceso a Live y al modelo delegado."
@@ -133,7 +173,7 @@ final class LiveProtocol {
                         throw new IllegalArgumentException();
                     var args = JsonParser.parseString(item.get("arguments").getAsString()).getAsJsonObject();
                     var action = Command.Action.valueOf(args.get("action").getAsString());
-                    if (action == Command.Action.ANSWER || (airplaneOnly && !action.airplane())
+                    if (action == Command.Action.ANSWER || airplaneOnly != action.airplane()
                             || args.size() != 2 || !args.getAsJsonPrimitive("value").isString())
                         throw new IllegalArgumentException();
                     command = new Command(action, args.get("value").getAsString());

@@ -8,15 +8,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LiveProtocolTest implements LiveProtocol.Events {
     private final List<JsonObject> sent = new ArrayList<>();
-    private final LiveProtocol protocol = new LiveProtocol(raw -> sent.add(JsonParser.parseString(raw).getAsJsonObject()),this);
+    private final LiveProtocol protocol = new LiveProtocol(this::capture, this,
+            pcm -> capture(LiveProtocol.audioEvent(pcm)));
+
+    private void capture(String raw) { sent.add(JsonParser.parseString(raw).getAsJsonObject()); }
     private byte[] playback;
     private String caption;
-    private int ready, ended, proposed;
+    private int ready, ended, proposed, limits;
     private Command command;
     private Consumer<String> completion;
 
     @Override public void ready() { ready++; }
     @Override public void audio(byte[] data) { playback = data; }
+    @Override public void audioLimited() { limits++; }
     @Override public void caption(boolean user, String text) { caption = text; }
     @Override public void ended(String text) { ended++; }
     @Override public void propose(Command next, Consumer<String> result) {
@@ -46,7 +50,7 @@ class LiveProtocolTest implements LiveProtocol.Events {
     @Test void usesSelectedNameInSessionInstructions() {
         for (var mascot : Mascot.values()) {
             var messages = new ArrayList<String>();
-            new LiveProtocol(messages::add, this).start(mascot);
+            new LiveProtocol(messages::add, this, pcm -> fail()).start(mascot);
             var session = JsonParser.parseString(messages.getFirst()).getAsJsonObject().getAsJsonObject("session");
             assertTrue(session.get("instructions").getAsString().contains("Sos " + mascot.displayName + ","));
         }
@@ -79,6 +83,23 @@ class LiveProtocolTest implements LiveProtocol.Events {
         assertEquals(1,ended);
     }
 
+    @Test void audioThrottleAllowsClassCuesAndStopsOnPersistentRejection() {
+        start();
+        String error = """
+                {"type":"error","error":{"code":"input_audio_rate_limit_exceeded","param":"audio"}}
+                """;
+        protocol.accept(error);
+        assertEquals(1, limits);
+        assertEquals(0, ended);
+        protocol.classCue("Cabina");
+        assertEquals("session.commentary.append", sent.getLast().get("type").getAsString());
+        protocol.accept(error);
+        protocol.accept(error);
+        protocol.accept(error);
+        assertEquals(3, limits);
+        assertEquals(1, ended);
+    }
+
     @Test void proposesOnceAndReturnsOnlyAfterDecision() {
         start();
         call("desktop_action","NOTE","Hola mundo");
@@ -102,6 +123,30 @@ class LiveProtocolTest implements LiveProtocol.Events {
         call("shell","DISK","");
         assertEquals(0,proposed);
         assertEquals(3,sent.size());
+    }
+
+    @Test void voiceClassUsesBoundedCommandsAndNarratesWhileConnected() {
+        start();
+        String tool = sent.getFirst().toString();
+        assertTrue(tool.contains("CLASS_WATCH"));
+        assertFalse(tool.contains("PLANE_START"));
+        call("desktop_action","CLASS_WATCH","");
+        assertEquals(Command.Action.CLASS_WATCH,command.action());
+        completion.accept("Demostración en curso");
+        protocol.classCue("Fuselaje");
+        var cue = sent.getLast();
+        assertEquals("session.commentary.append",cue.get("type").getAsString());
+        assertTrue(cue.get("delegation_id").isJsonNull());
+        assertTrue(cue.get("content").getAsString().contains("Fuselaje"));
+        protocol.close();
+        protocol.classCue("Late cue");
+        assertEquals("session.close",sent.getLast().get("type").getAsString());
+    }
+
+    @Test void rejectsCodeInSpokenLessonRequests() {
+        start();
+        call("desktop_action","CLASS_WATCH","--python bad.py");
+        assertEquals(0,proposed);
     }
 
     @Test void airplaneSessionNarratesOnlyConfirmedStepsAndRejectsUnrelatedActions() {
