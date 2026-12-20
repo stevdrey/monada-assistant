@@ -14,10 +14,14 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.*;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 public final class AssistantApp extends Application {
     private final Path preference;
+    private final ApiKeyStore apiKeys;
+    private final BiConsumer<LiveSession, String> connector;
     private Mascot mascot;
     private final MenuButton picker = new MenuButton();
     private final Desktop desktop = new Desktop();
@@ -42,6 +46,7 @@ public final class AssistantApp extends Application {
     private final Timeline timer = new Timeline(new KeyFrame(Duration.seconds(1), e -> tick()));
     private Stage stage;
     private boolean expanded, dragged, muted, busy, preparing, recording, consent, ending;
+    private boolean needsKey;
     private double dx, dy;
     private long since;
     private Command pending;
@@ -52,11 +57,14 @@ public final class AssistantApp extends Application {
     private volatile int turn;
 
     public AssistantApp() {
-        this(Path.of(System.getProperty("user.home"), ".config", "monada-assistant", "mascot"));
+        this(Path.of(System.getProperty("user.home"), ".config", "monada-assistant"),
+                System::getenv, LiveSession::connect);
     }
 
-    AssistantApp(Path preference) {
-        this.preference = preference;
+    AssistantApp(Path directory, Function<String, String> environment, BiConsumer<LiveSession, String> connector) {
+        this.preference = directory.resolve("mascot");
+        this.apiKeys = new ApiKeyStore(directory, environment);
+        this.connector = connector;
     }
 
     @Override public void start(Stage window) {
@@ -159,7 +167,7 @@ public final class AssistantApp extends Application {
         var send = button("↑","send",this::submit);
         send.setAccessibleText("Enviar comando");
         composer.getChildren().addAll(text,send);
-        key.setPromptText("API key de OpenAI para esta sesión");
+        key.setPromptText("Clave de API de OpenAI");
         key.setOnAction(e -> { if (consent) approve(); });
         for (Button button : new Button[]{live,local,accept,reject}) {
             button.setMaxWidth(Double.MAX_VALUE);
@@ -341,16 +349,40 @@ public final class AssistantApp extends Application {
             show("Cerrando GPT-Live…");
             session.close();
         } else {
-            consent = true;
-            show("Se enviarán voz y resultados aprobados a OpenAI. Live y su modelo delegado tienen costo. Máximo 5 min. Usá auriculares.");
-            if (key.isVisible()) key.requestFocus();
+            try {
+                showConsent(apiKeys.resolve("").isEmpty());
+            } catch (IOException error) {
+                show("No pude leer monada-secrets.properties. Revisá el archivo y sus permisos.");
+            }
         }
     }
 
+    private void showConsent(boolean promptForKey) {
+        needsKey = promptForKey;
+        consent = true;
+        show("OpenAI recibirá tu voz y los resultados aprobados. Live y su modelo delegado tienen costo. Máximo 5 min."
+                + (needsKey ? "\nLa clave se guardará sin cifrar en tu perfil local." : "\nUsá auriculares."));
+        if (needsKey) key.requestFocus();
+    }
+
     private void connect() {
-        String token = System.getenv("OPENAI_API_KEY");
-        if (token == null || token.isBlank()) token = key.getText().strip();
-        if (token.isBlank()) { key.requestFocus(); return; }
+        String token;
+        try {
+            token = apiKeys.resolve(needsKey ? key.getText() : "");
+        } catch (IllegalArgumentException invalid) {
+            show("Revisá la clave. Debe ir en una sola línea y sin espacios.");
+            key.requestFocus();
+            return;
+        } catch (IOException error) {
+            key.clear();
+            consent = false;
+            show("No pude acceder a monada-secrets.properties. Revisá sus permisos. No se inició la sesión.");
+            return;
+        }
+        if (token.isEmpty()) {
+            showConsent(true);
+            return;
+        }
         key.clear();
         consent = false;
         int id = ++turn;
@@ -395,7 +427,7 @@ public final class AssistantApp extends Application {
             }
         });
         show("Conectando a GPT-Live 1.2…");
-        session.connect(token);
+        connector.accept(session, token);
     }
 
     private void tick() {
@@ -421,7 +453,7 @@ public final class AssistantApp extends Application {
         visible(shortcuts,idle);
         visible(composer,idle);
         visible(choice,choosing);
-        visible(key,consent && System.getenv().getOrDefault("OPENAI_API_KEY","").isBlank());
+        visible(key,consent && needsKey);
         visible(local,!online && !choosing);
         visible(live,online || !choosing);
         visible(speak,!online);
@@ -430,7 +462,7 @@ public final class AssistantApp extends Application {
         live.setText(online ? "Finalizar sesión" : "GPT-Live 1.2");
         live.setDisable(ending || !online && !idle);
         live.setStyle(online ? "-fx-background-color: #b53556; -fx-text-fill: white;" : "");
-        accept.setText(consent ? "Conectar" : "Confirmar");
+        accept.setText(!consent ? "Confirmar" : needsKey ? "Guardar y conectar" : "Conectar");
         pet.waiting = choosing;
         pet.listening = recording || online && since > 0 && !ending;
         if (online && since > 0 && !ending) tick();
@@ -439,6 +471,7 @@ public final class AssistantApp extends Application {
     }
 
     @Override public void stop() {
+        key.clear();
         if (session != null) session.close();
         timer.stop();
         turn++;

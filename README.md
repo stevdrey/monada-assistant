@@ -44,12 +44,24 @@ The exercise runs in memory. It has no server and cannot submit orders. Monada u
 ### GPT-Live 1.2
 
 1. Use headphones and check your default microphone and audio output. Live requires PipeWire’s `pw-record` and `pw-play`.
-2. Select **GPT-Live 1.2** and enter an OpenAI project key in the masked field. Alternatively, set `OPENAI_API_KEY` before launching. The app does not write the key to a file.
-3. Read the notice and select **Conectar**. Wait for the **Live** timer. The microphone stays active during the call.
+2. Select **GPT-Live 1.2**. If Monada asks for a key, enter your OpenAI project key in the masked field.
+3. Read the notice and select **Guardar y conectar** to save a new key or **Conectar** to use a configured key. Wait for the **Live** timer. The microphone stays active during the call.
 4. Try saying “Enseñame a registrar un pedido.” Review each proposal. **Confirmar** runs the action and **Cancelar** returns a cancellation to the model.
 5. Select **Finalizar sesión** to stop recording and playback. Sessions end automatically after five minutes. Restart manually if needed.
 
 The project needs access to `gpt-live-1.2` for voice and `gpt-6-luna` for delegated work. OpenAI receives microphone audio and approved results, which may include system information and page titles. [Session duration and backend usage are billed separately](https://developers.openai.com/api/docs/pricing#live-session-duration). The timer limits duration. It does not enforce a spending cap. Zero data retention has not been verified. Use fictional data for demonstrations.
+
+#### API key lookup and storage
+
+Monada checks the following sources in order when you open Live. Blank values count as missing.
+
+1. The `OPENAI_API_KEY` environment variable takes priority. Monada never copies it to disk.
+2. The `OPENAI_API_KEY` property in `~/.config/monada-assistant/monada-secrets.properties` supplies the saved key.
+3. If neither source provides a key, the panel prompts for one. **Guardar y conectar** writes it before the connection attempt. **Cancelar** discards the entry.
+
+The file contains **plaintext**. Monada creates it with owner-only read and write permissions (`0600`) outside the project. The repository's `.gitignore` also excludes the file and temporary copies that contain its name. Keep it out of shared folders and source control. Use the environment variable if you prefer to avoid local key storage.
+
+To replace a saved key, edit the property or remove the credentials file and reopen Live. If the environment variable is set, update or unset it and restart Monada first. If the app cannot read or save the file, it stops before connecting and reports the error without displaying the key.
 
 ### Local speech and text
 
@@ -92,6 +104,6 @@ The examples below use Spanish because the app currently recognizes Spanish comm
 ./gradlew test -Pgtk --tests '*AppTest'
 ```
 
-The default suite uses headless JavaFX, simulated Live events and synthetic audio over local pipes. Companion tests save settings in a temporary directory. Integration tests require the downloaded model, Chrome, eSpeak NG and FFmpeg. They exercise the form in headless Chrome and run real diagnostic commands. The GTK option briefly displays the panel on the desktop. Automated tests use neither a real microphone nor a paid API session.
+The default suite uses headless JavaFX, simulated Live events and synthetic audio over local pipes. UI tests use temporary directories, fictional credentials and a simulated connection to verify key lookup and persistence across restarts. Integration tests require the downloaded model, Chrome, eSpeak NG and FFmpeg. They exercise the form in headless Chrome and run real diagnostic commands. The GTK option briefly displays the panel on the desktop. Automated tests use neither a real microphone nor a paid API session.
 
 To check a real call, connect with your key, ask for the time and request `espacio en disco`. Cancel the first proposal and confirm a second request. Verify that the assistant reports the result, **Finalizar sesión** releases the microphone and the panel confirms closure. Validation with the live provider and physical audio hardware is still pending.

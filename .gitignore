@@ -2,6 +2,8 @@
 build/
 .models/
 .env*
+# Local OpenAI credentials, including temporary files and editor backups.
+*monada-secrets.properties*
 .idea/
 *.iml
 hs_err_pid*

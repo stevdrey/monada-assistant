@@ -10,7 +10,12 @@ import org.junit.jupiter.api.Test;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.function.BiConsumer;
 import org.junit.jupiter.api.io.TempDir;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -22,7 +27,13 @@ class AppTest {
         Platform.startup(() -> {});
         Platform.runLater(() -> {
             try {
-                var app = new AssistantApp(file);
+                var tokens = new ArrayList<String>();
+                BiConsumer<LiveSession, String> connect = (session, token) -> {
+                    tokens.add(token);
+                    session.ended("Prueba completada");
+                };
+                var environment = new HashMap<String,String>();
+                var app = new AssistantApp(file.getParent(), environment::get, connect);
                 var window = new Stage();
                 app.start(window);
                 var scene = window.getScene();
@@ -66,18 +77,59 @@ class AppTest {
                 button(scene, "Cancelar").fire();
                 assertFalse(pet.waiting);
                 button(scene, "GPT-Live 1.2").fire();
-                assertTrue(button(scene,"Conectar").isVisible());
+                var password = (PasswordField)scene.getRoot().lookup(".password-field");
+                assertTrue(password.isVisible());
+                assertTrue(button(scene,"Guardar y conectar").isVisible());
                 snapshot(scene, "live");
+                password.setText("cancelled-fixture");
                 button(scene, "Cancelar").fire();
+                assertTrue(password.getText().isEmpty());
+                var credentials = file.resolveSibling("monada-secrets.properties");
+                assertFalse(Files.exists(credentials));
+                assertTrue(tokens.isEmpty());
+                environment.put("OPENAI_API_KEY", "env-fixture");
+                button(scene, "GPT-Live 1.2").fire();
+                assertFalse(password.isVisible());
+                button(scene, "Conectar").fire();
+                pulse();
+                assertEquals(List.of("env-fixture"), tokens);
+                assertFalse(Files.exists(credentials));
+                environment.clear();
+                tokens.clear();
+                // If the path becomes unusable while the prompt is open, do not connect.
+                button(scene, "GPT-Live 1.2").fire();
+                Files.createDirectory(credentials);
+                password.setText("unsaved-fixture");
+                button(scene,"Guardar y conectar").fire();
+                assertTrue(tokens.isEmpty());
+                assertTrue(password.getText().isEmpty());
+                assertFalse(password.isVisible());
+                Files.delete(credentials);
+                button(scene, "GPT-Live 1.2").fire();
+                password.setText("manual-fixture");
+                button(scene,"Guardar y conectar").fire();
+                assertTrue(password.getText().isEmpty());
+                assertEquals(List.of("manual-fixture"),tokens);
+                assertTrue(Files.isRegularFile(credentials));
+                pulse();
                 picker.getItems().get(1).fire();
                 click(pet);
                 assertTrue(window.getWidth() <= 108);
                 app.stop();
-                var reopened = new AssistantApp(file);
+                var reopened = new AssistantApp(file.getParent(), name -> null, connect);
                 var next = new Stage();
                 reopened.start(next);
                 window.hide();
-                assertTrue(next.getScene().getRoot().lookup("PetCanvas").getAccessibleText().startsWith("Muna"));
+                var nextScene = next.getScene();
+                var nextPet = (PetCanvas)nextScene.getRoot().lookup("PetCanvas");
+                assertTrue(nextPet.getAccessibleText().startsWith("Muna"));
+                click(nextPet);
+                button(nextScene, "GPT-Live 1.2").fire();
+                assertFalse(nextScene.getRoot().lookup(".password-field").isVisible());
+                snapshot(nextScene, "live-saved");
+                button(nextScene, "Conectar").fire();
+                assertEquals(List.of("manual-fixture", "manual-fixture"), tokens);
+                pulse();
                 reopened.stop();
                 next.hide();
                 done.complete(null);
@@ -97,11 +149,15 @@ class AppTest {
                 .filter(b -> label.equals(b.getText())).findFirst().orElseThrow();
     }
 
-    private void snapshot(Scene scene, String name) throws Exception {
+    private void pulse() {
         var pulse = new javafx.animation.PauseTransition(javafx.util.Duration.millis(120));
         pulse.setOnFinished(e -> Platform.exitNestedEventLoop(pulse, null));
         pulse.play();
         Platform.enterNestedEventLoop(pulse);
+    }
+
+    private void snapshot(Scene scene, String name) throws Exception {
+        pulse();
         assertEquals(scene.getWidth(), scene.getWindow().getWidth(), 1);
         if (scene.getRoot().lookup("PetCanvas") instanceof PetCanvas pet) pet.draw(0);
         var params = new javafx.scene.SnapshotParameters();
