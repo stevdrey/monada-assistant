@@ -28,6 +28,22 @@ Monada saves the selected name in `~/.config/monada-assistant/mascot`. If the fi
 
 Press **Esc** to cancel a pending decision. With no decision pending, **Esc** ends a Live call or collapses the idle panel. Use **×** or the companion’s context menu to quit.
 
+## Build a plane in Blender with GPT-Live 1.2
+
+Run `./monada --avion` or select **Avión** in the expanded panel. The lesson uses the installed `/usr/bin/blender` (tested with Blender 5.3.1 on Fedora). It runs without a Blender add-on.
+
+1. Use headphones. Choose **Abrir y conectar** or **Guardar y abrir** to start a paid voice session and open or resume a separate Blender practice window. The first demonstration builds the fuselage.
+2. Look for the orange selection outline and the menu path and shortcuts in the lower-left corner of the 3D viewport. The practice window uses English menus. Try asking “¿Dónde encuentro Add y para qué sirve S Y?” The tutor explains in Spanish.
+3. Say “Mostrame la siguiente pieza” and review the proposed action. Choose **Confirmar** or **Cancelar**. You can also click **Siguiente pieza** directly to approve one step. **Repetir** selects the same part and restores its view without adding geometry.
+4. After the fuselage, build the canopy, wings, tail, landing gear and propeller. The examples show how to make similar shapes by hand. Monada creates the geometry directly. Return to **Layout** and **Object Mode** before continuing.
+5. Use **File → Save As** in Blender to keep your work. **Finalizar sesión** stops voice. The five-minute call limit also applies here. Reopen **Avión** to resume while Monada and the practice window remain open. Closing the practice window and starting again creates a fresh lesson.
+
+![Completed untextured trainer with a two-blade propeller](docs/airplane.png)
+
+The [editable reference model](examples/Monada-Airplane.blend) contains 19 untextured mesh objects. It is independent of the interactive lesson.
+
+The **Avión** session allows only start, next and repeat. A private pipe sends fixed commands to the Blender instance launched by Monada. Blender reports the current step and the local lesson text. GPT-Live receives voice and step information. The model cannot issue arbitrary Python commands, see the screen, inspect other projects or verify manual edits. The separate visual guide remains read-only. To practice offline, type `avión`, `siguiente pieza` or `repetir pieza` in the idle panel and confirm each action.
+
 ## Try the guided order
 
 1. Click **Tutorial**, then **Confirmar**. Monada opens a practice order for Ana in a separate Chrome window.
@@ -116,6 +132,7 @@ The examples below use Spanish because the app currently recognizes Spanish comm
 | `busca recetas de pan`, `abrí el repositorio` | Opens a Google search or the project repository in Chrome. |
 | `baja`, `sube`, `atrás`, `lee el título` | Scrolls, navigates back or reads the title of the managed page. |
 | `iniciar tutorial`, `revisa`, `completa el pedido` | Opens, checks or fills the practice form. |
+| `avión`, `siguiente pieza`, `repetir pieza` | Starts or resumes the Blender lesson, adds one part or highlights the current part. |
 
 ## Architecture and limits
 
@@ -134,6 +151,8 @@ The examples below use Spanish because the app currently recognizes Spanish comm
 ```
 
 The default suite uses headless JavaFX, simulated Live events and synthetic audio over local pipes. UI tests use temporary directories, fictional credentials and a simulated connection to verify key lookup and persistence across restarts. Integration tests require the downloaded model, Chrome, eSpeak NG and FFmpeg. They exercise the form in headless Chrome and run real diagnostic commands. The GTK option briefly displays the panel on the desktop. Automated tests use neither a real microphone nor a paid API session.
+
+When Blender is installed, the integration suite builds all six steps in a disposable background instance. It verifies repetition, the Edit Mode guard, closed mesh volumes, absence of materials and the saved reference model.
 
 Visual integration tests require the helper dependencies and `fc-match`. They use generated images, a synthetic GStreamer source, simulated accessibility events and two local WebRTC peers with simulated audio. The tests do not grant access to a real window. To run just the local privacy tests, use `/usr/bin/python3 -I -B src/test/python/test_screen_guard.py`.
 

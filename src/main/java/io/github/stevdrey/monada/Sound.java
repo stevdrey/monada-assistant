@@ -11,7 +11,7 @@ final class Sound implements AutoCloseable {
             ["abre la calculadora","abre el editor de texto","abre mis archivos","abre el navegador",
              "espacio en disco","memoria disponible","sistema","qué hora es","hola","gracias",
              "iniciar tutorial","revisa el pedido","completa el pedido","revisa","siguiente",
-             "baja","sube","atrás","lee el título","[unk]"]
+             "avión","siguiente pieza","repetir pieza","baja","sube","atrás","lee el título","[unk]"]
             """;
     private Model model;
     private Process speaker;

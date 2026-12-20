@@ -7,4 +7,4 @@ if [[ ! -e build/.monada-installed || ! -x build/install/monada-assistant/bin/mo
     touch build/.monada-installed
 fi
 export MONADA_ASSISTANT_OPTS="--module-path=build/install/monada-assistant/lib --add-modules=javafx.controls --enable-native-access=javafx.graphics ${MONADA_ASSISTANT_OPTS:-}"
-exec build/install/monada-assistant/bin/monada-assistant
+exec build/install/monada-assistant/bin/monada-assistant "$@"

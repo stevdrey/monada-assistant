@@ -17,7 +17,7 @@
     -fx-background-color: #ece6ff; -fx-cursor: hand; -fx-background-insets: 0;
 }
 .primary, .send { -fx-background-color: #6944c8; -fx-text-fill: white; }
-.chip { -fx-padding: 7 12; -fx-background-radius: 16; -fx-font-size: 12px; }
+.chip { -fx-padding: 7 7; -fx-background-radius: 16; -fx-font-size: 12px; }
 .tiny, .icon { -fx-background-color: transparent; -fx-text-fill: #554a6a; -fx-font-size: 11px; -fx-padding: 7 3; }
 .icon { -fx-font-size: 19px; -fx-padding: 3 5; }
 .send { -fx-padding: 5 11; -fx-font-size: 19px; }

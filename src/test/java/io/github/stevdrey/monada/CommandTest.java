@@ -12,6 +12,10 @@ class CommandTest {
         assertEquals(CHECK,Command.parse("¿Qué falta?").action());
         assertEquals(READ_TITLE,Command.parse("lee el título").action());
         assertEquals(DEMONSTRATE,Command.parse("Hazlo por mí").action());
+        assertEquals(PLANE_START, Command.parse("Avión en Blender").action());
+        assertEquals(PLANE_NEXT, Command.parse("Siguiente pieza").action());
+        assertEquals(PLANE_REPEAT, Command.parse("Repetir pieza").action());
+        assertThrows(IllegalArgumentException.class, () -> new Command(PLANE_START, "untrusted"));
     }
     @Test void noShell() {
         assertEquals(ANSWER,Command.parse("abre la calculadora && id").action());

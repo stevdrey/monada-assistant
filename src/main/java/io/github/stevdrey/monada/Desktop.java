@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit;
 
 final class Desktop implements AutoCloseable {
     private final BrowserDesk browser = new BrowserDesk(false);
+    private final BlenderLesson plane = new BlenderLesson();
 
     String run(Command command) throws IOException, InterruptedException {
         return switch (command.action()) {
@@ -26,6 +27,7 @@ final class Desktop implements AutoCloseable {
             case EDITOR -> launch("", "/usr/bin/gnome-text-editor", "--new-window");
             case NOTE -> launch(command.value(), "/usr/bin/gnome-text-editor", "--new-window", "-");
             case ANSWER -> command.value();
+            case PLANE_START, PLANE_NEXT, PLANE_REPEAT -> plane.run(command.action());
             default -> browser.run(command);
         };
     }
@@ -49,5 +51,8 @@ final class Desktop implements AutoCloseable {
         }
     }
 
-    @Override public void close() { browser.close(); }
+    @Override public void close() {
+        plane.close();
+        browser.close();
+    }
 }

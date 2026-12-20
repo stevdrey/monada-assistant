@@ -40,6 +40,10 @@ public final class AssistantApp extends Application {
     private final Button local = button("Voz local", "soft", this::listen);
     private final Button live = button("GPT-Live 1.2", "primary", () -> toggleLive(false));
     private final Button visual = button("Guía visual", "chip", () -> toggleLive(true));
+    private final Button airplane = button("Avión", "chip", () -> beginLive(false, true));
+    private final Button nextPiece = button("Siguiente pieza", "primary", () -> teach(Command.Action.PLANE_NEXT));
+    private final Button repeatPiece = button("Repetir", "soft", () -> teach(Command.Action.PLANE_REPEAT));
+    private final HBox lessonActions = new HBox(8,nextPiece,repeatPiece);
     private final HBox voiceActions = new HBox(8,live,local);
     private final Button speak = button("Voz sí", "tiny", this::toggleSpeaker);
     private final Button accept = button("Confirmar", "primary", this::approve);
@@ -52,6 +56,7 @@ public final class AssistantApp extends Application {
     private boolean expanded, dragged, muted, busy, preparing, recording, consent, ending;
     private boolean needsKey;
     private boolean visualConsent;
+    private boolean planeMode;
     private GuidePanel guide;
     private double dx, dy;
     private long since;
@@ -109,6 +114,10 @@ public final class AssistantApp extends Application {
         stage.setX(bounds.getMaxX() - 136);
         stage.setY(bounds.getMaxY() - 132);
         stage.show();
+        if (getParameters() != null && getParameters().getRaw().contains("--avion")) {
+            collapse();
+            beginLive(false, true);
+        }
     }
 
     private MenuItem choiceFor(Mascot option) {
@@ -133,7 +142,7 @@ public final class AssistantApp extends Application {
         picker.setAccessibleText("Cambiar mascota · " + choice.displayName);
         pet.select(choice);
         card.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("roko"), choice == Mascot.ROKO);
-        message.setText("¡Hola! Soy " + choice.displayName + ". Podés hablar conmigo o pedirme que te guíe en un pedido.");
+        message.setText("¡Hola! Soy " + choice.displayName + ". Puedo guiarte en Blender o ayudarte a practicar un pedido.");
     }
 
     private void build() {
@@ -167,8 +176,10 @@ public final class AssistantApp extends Application {
         VBox.setVgrow(bubble, Priority.ALWAYS);
         message.textProperty().addListener((o,old,next) -> bubble.setVvalue(session != null && pending == null ? 1 : 0));
 
-        shortcuts.getChildren().addAll(visual,shortcut("Tutorial","tutorial"),shortcut("Disco","disco"),shortcut("Ayuda","ayuda"));
+        shortcuts.getChildren().addAll(visual,airplane,shortcut("Tutorial","tutorial"),
+                shortcut("Disco","disco"),shortcut("Ayuda","ayuda"));
         visual.setTooltip(new Tooltip("Compartir una ventana con GPT-Live 1.2"));
+        airplane.setTooltip(new Tooltip("Modelar un avión en Blender con GPT-Live 1.2"));
         text.setPromptText("Escribí un comando…");
         text.setOnAction(e -> submit());
         HBox.setHgrow(text,Priority.ALWAYS);
@@ -177,7 +188,7 @@ public final class AssistantApp extends Application {
         composer.getChildren().addAll(text,send);
         key.setPromptText("Clave de API de OpenAI");
         key.setOnAction(e -> { if (consent) approve(); });
-        for (Button button : new Button[]{live,local,accept,reject}) {
+        for (Button button : new Button[]{live,local,accept,reject,nextPiece,repeatPiece}) {
             button.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(button,Priority.ALWAYS);
         }
@@ -185,7 +196,7 @@ public final class AssistantApp extends Application {
         local.setPrefWidth(135);
         accept.setPrefWidth(170);
         reject.setPrefWidth(135);
-        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,voiceActions);
+        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,lessonActions,voiceActions);
         refresh();
     }
 
@@ -280,6 +291,15 @@ public final class AssistantApp extends Application {
         if (!muted && session == null) sound.speak("Revisá la acción y confirmá en pantalla.");
     }
 
+    private void teach(Command.Action action) {
+        if (!planeMode || session == null || since == 0 || busy || pending != null || ending) return;
+        // The start consent and the two lesson buttons are direct user approvals.
+        var call = session;
+        runApproved(new Command(action, ""), result -> {
+            if (call == session && !ending) call.explainStep(result);
+        });
+    }
+
     private void approve() {
         if (consent) { connect(); return; }
         if (pending == null || busy || ending) return;
@@ -287,6 +307,10 @@ public final class AssistantApp extends Application {
         var result = callback;
         pending = null;
         callback = null;
+        runApproved(command, result);
+    }
+
+    private void runApproved(Command command, Consumer<String> result) {
         busy = true;
         sound.silence();
         show("Un momento…");
@@ -358,20 +382,25 @@ public final class AssistantApp extends Application {
             timer.stop();
             show("Cerrando GPT-Live…");
             session.close();
-        } else {
-            try {
-                visualConsent = visualMode;
-                showConsent(apiKeys.resolve("").isEmpty());
-            } catch (IOException error) {
-                show("No pude leer monada-secrets.properties. Revisá el archivo y sus permisos.");
-            }
+        } else beginLive(visualMode, false);
+    }
+
+    private void beginLive(boolean visualMode, boolean plane) {
+        try {
+            visualConsent = visualMode;
+            planeMode = plane;
+            showConsent(apiKeys.resolve("").isEmpty());
+        } catch (IOException error) {
+            show("No pude leer monada-secrets.properties. Revisá el archivo y sus permisos.");
         }
     }
 
     private void showConsent(boolean promptForKey) {
         needsKey = promptForKey;
         consent = true;
-        String details = visualConsent
+        String details = planeMode
+                ? "Abrir o retomar el avión en Blender. GPT-Live 1.2 recibe tu voz y el paso de la lección. Sin captura de pantalla. Con costo, máx. 5 min."
+                : visualConsent
                 ? "Elegí una ventana. Al compartir, OpenAI recibe voz e imágenes. Tiene costo (máx. 5 min). El filtro puede fallar. Ocultá claves y accesos."
                 : "OpenAI recibirá tu voz y los resultados aprobados. Live y su modelo delegado tienen costo. Máximo 5 min.";
         show(details + (needsKey ? "\nLa clave se guardará sin cifrar en tu perfil local." : "\nUsá auriculares."));
@@ -415,6 +444,7 @@ public final class AssistantApp extends Application {
                     since = System.nanoTime();
                     timer.playFromStart();
                     show("En línea. Podés hablar con " + mascot.displayName + ".");
+                    if (planeMode) teach(Command.Action.PLANE_START);
                 });
             }
             @Override public void audio(byte[] pcm) { }
@@ -442,7 +472,7 @@ public final class AssistantApp extends Application {
                     show(status);
                 });
             }
-        });
+        }, Sound::pipe, planeMode);
         show("Conectando a GPT-Live 1.2…");
         connector.accept(session, token);
     }
@@ -485,6 +515,8 @@ public final class AssistantApp extends Application {
         boolean idle = !busy && !recording && !preparing && !online && !choosing && guide == null;
         visible(bubble,guide == null);
         visible(voiceActions,guide == null);
+        visible(lessonActions,planeMode && online && since > 0 && !choosing && !ending);
+        lessonActions.setDisable(busy);
         picker.setDisable(!idle);
         visible(shortcuts,idle);
         visible(composer,idle);
@@ -500,6 +532,7 @@ public final class AssistantApp extends Application {
         live.setStyle(online ? "-fx-background-color: #b53556; -fx-text-fill: white;" : "");
         accept.setText(!consent ? "Confirmar" : needsKey ? "Guardar y conectar" : "Conectar");
         if (consent && visualConsent) accept.setText(needsKey ? "Guardar y elegir" : "Elegir ventana");
+        if (consent && planeMode) accept.setText(needsKey ? "Guardar y abrir" : "Abrir y conectar");
         if (guide != null) {
             pet.waiting = true;
             pet.listening = false;

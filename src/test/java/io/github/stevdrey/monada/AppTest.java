@@ -94,6 +94,12 @@ class AppTest {
                 snapshot(scene, "visual-key");
                 button(scene, "Cancelar").fire();
                 environment.put("OPENAI_API_KEY", "env-fixture");
+                button(scene,"Avión").fire();
+                snapshot(scene, "plane-consent");
+                assertTrue(button(scene,"Abrir y conectar").isVisible());
+                assertFalse(password.isVisible());
+                button(scene,"Cancelar").fire();
+                assertTrue(tokens.isEmpty());
                 button(scene, "Guía visual").fire();
                 snapshot(scene, "visual-consent");
                 button(scene, "Elegir ventana").fire();

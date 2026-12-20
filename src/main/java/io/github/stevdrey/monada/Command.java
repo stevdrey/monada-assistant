@@ -10,12 +10,16 @@ record Command(Action action, String value) {
     enum Action {
         ANSWER, DISK, MEMORY, SYSTEM, CALCULATOR, EDITOR, NOTE, FILES,
         SEARCH, GITHUB, DOWN, UP, BACK, READ_TITLE,
-        LESSON, CHECK, DEMONSTRATE
+        LESSON, CHECK, DEMONSTRATE, PLANE_START, PLANE_NEXT, PLANE_REPEAT;
+
+        boolean airplane() {
+            return this == PLANE_START || this == PLANE_NEXT || this == PLANE_REPEAT;
+        }
     }
 
     static final String HELP = """
             Probá “abre la calculadora”, “escribe una nota comprar café”, “espacio en disco” o “busca recetas de pan”.
-            Decí “iniciar tutorial” para practicar un pedido.""";
+            Decí “iniciar tutorial” para practicar un pedido o “avión” para modelar en Blender.""";
     private static final Pattern WITH_TEXT = Pattern.compile(
             "^(?:por favor )?(busca(?:r)?(?: en (?:google|internet))?|busca en la web|"
             + "escribe(?: una nota)?|anota|nota)\\s+(.+)$");
@@ -69,6 +73,9 @@ record Command(Action action, String value) {
             case "atras", "volver", "pagina anterior" -> new Command(Action.BACK, "");
             case "lee el titulo", "titulo", "donde estoy" -> new Command(Action.READ_TITLE, "");
             case "tutorial", "practica", "pedido", "practicar pedido", "tutorial de pedidos" -> new Command(Action.LESSON, "");
+            case "avion", "tutorial de avion", "tutorial de blender", "modelar un avion", "avion en blender" -> new Command(Action.PLANE_START, "");
+            case "siguiente pieza", "siguiente paso del avion", "avanzar avion" -> new Command(Action.PLANE_NEXT, "");
+            case "repetir pieza", "repetir paso del avion" -> new Command(Action.PLANE_REPEAT, "");
             case "revisa", "revisar", "revisa el pedido", "siguiente", "que falta" -> new Command(Action.CHECK, "");
             case "completa", "completa el pedido", "hazlo", "hazlo por mi", "demuestra" -> new Command(Action.DEMONSTRATE, "");
             default -> answer(HELP);
@@ -92,6 +99,9 @@ record Command(Action action, String value) {
             case BACK -> "Volver a la página anterior de Monada";
             case READ_TITLE -> "Leer el título de la página de Monada. Puede incluir tu búsqueda.";
             case LESSON -> "Abrir la práctica de pedidos con datos ficticios";
+            case PLANE_START -> "Abrir o retomar un avión sin texturas en una ventana de práctica de Blender.";
+            case PLANE_NEXT -> "Añadir la siguiente pieza del avión en la ventana de práctica de Blender.";
+            case PLANE_REPEAT -> "Volver a señalar la pieza actual del avión en Blender, sin añadir objetos.";
             case CHECK -> "Revisar los campos de la práctica local";
             case DEMONSTRATE -> "Rellenar los campos de la práctica con Ana, 4 almuerzos y las 12:30. Se reemplazarán tus respuestas.";
         };

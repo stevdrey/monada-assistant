@@ -15,6 +15,7 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
     }
 
     private final Mascot mascot;
+    private final boolean airplane;
     private final Devices devices;
     private final LiveProtocol.Events ui;
     private final LiveProtocol protocol = new LiveProtocol(this::enqueue, this);
@@ -30,7 +31,12 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
     LiveSession(Mascot mascot, LiveProtocol.Events ui) { this(mascot, ui, Sound::pipe); }
 
     LiveSession(Mascot mascot, LiveProtocol.Events ui, Devices devices) {
+        this(mascot, ui, devices, false);
+    }
+
+    LiveSession(Mascot mascot, LiveProtocol.Events ui, Devices devices, boolean airplane) {
         this.mascot = mascot;
+        this.airplane = airplane;
         this.ui = ui;
         this.devices = devices;
     }
@@ -56,7 +62,7 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
             ws.abort();
             return;
         }
-        protocol.start(mascot);
+        protocol.start(mascot, airplane);
         Thread.startVirtualThread(() -> {
             try {
                 while (!finished.get()) {
@@ -69,6 +75,8 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
         });
         ws.request(1);
     }
+
+    void explainStep(String result) { protocol.explainStep(result); }
 
     private void enqueue(String event) {
         if (!outbound.offer(event)) end("La red no pudo mantener el ritmo del audio.");

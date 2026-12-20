@@ -104,6 +104,40 @@ class LiveProtocolTest implements LiveProtocol.Events {
         assertEquals(3,sent.size());
     }
 
+    @Test void airplaneSessionNarratesOnlyConfirmedStepsAndRejectsUnrelatedActions() {
+        protocol.start(Mascot.ROKO, true);
+        var config = sent.getFirst().getAsJsonObject("session");
+        assertEquals("gpt-live-1.2", config.get("model").getAsString());
+        var tools = config.getAsJsonObject("delegation").getAsJsonObject("responses").getAsJsonArray("tools");
+        var actions = tools.get(0).getAsJsonObject().getAsJsonObject("parameters")
+                .getAsJsonObject("properties").getAsJsonObject("action").getAsJsonArray("enum");
+        assertEquals(3, actions.size());
+        for (var action : actions) assertTrue(action.getAsString().startsWith("PLANE_"));
+        protocol.explainStep("too early");
+        assertEquals(1,sent.size());
+        protocol.accept("{\"type\":\"session.started\"}");
+        protocol.explainStep("1/6 Fuselaje");
+        var explanation = sent.getLast();
+        assertEquals("session.thinking.append",explanation.get("type").getAsString());
+        assertTrue(explanation.get("delegation_id").isJsonNull());
+        assertTrue(explanation.get("content").getAsString().contains("Fuselaje"));
+        call("desktop_action","SEARCH","example");
+        assertEquals(0,proposed);
+        protocol.close();
+        protocol.explainStep("too late");
+        assertEquals("session.close",sent.getLast().get("type").getAsString());
+    }
+
+    @Test void spokenStepRequiresApprovalAndReturnsTheBlenderResult() {
+        protocol.start(Mascot.MUNA, true);
+        protocol.accept("{\"type\":\"session.started\"}");
+        call("desktop_action","PLANE_NEXT","");
+        assertEquals(Command.Action.PLANE_NEXT,command.action());
+        assertEquals(1,sent.size());
+        completion.accept("2/6 Cabina");
+        assertEquals("2/6 Cabina",sent.get(1).getAsJsonObject("item").get("output").getAsString());
+    }
+
     @Test void rejectsInjectedArguments() {
         start();
         call("desktop_action","FILES","--open");
