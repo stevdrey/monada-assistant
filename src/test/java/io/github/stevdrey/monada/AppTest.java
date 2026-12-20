@@ -33,7 +33,9 @@ class AppTest {
                     session.ended("Prueba completada");
                 };
                 var environment = new HashMap<String,String>();
-                var app = new AssistantApp(file.getParent(), environment::get, connect);
+                var fixture = Files.readAllBytes(Path.of("docs/pedido.png"));
+                var app = new AssistantApp(file.getParent(), environment::get, connect,
+                        panel -> panel.preview(fixture,true));
                 var window = new Stage();
                 app.start(window);
                 var scene = window.getScene();
@@ -87,7 +89,23 @@ class AppTest {
                 var credentials = file.resolveSibling("monada-secrets.properties");
                 assertFalse(Files.exists(credentials));
                 assertTrue(tokens.isEmpty());
+                button(scene, "Guía visual").fire();
+                assertTrue(password.isVisible());
+                snapshot(scene, "visual-key");
+                button(scene, "Cancelar").fire();
                 environment.put("OPENAI_API_KEY", "env-fixture");
+                button(scene, "Guía visual").fire();
+                snapshot(scene, "visual-consent");
+                button(scene, "Elegir ventana").fire();
+                snapshot(scene, "visual-preview");
+                assertTrue(button(scene,"Enviar paso").isVisible());
+                assertTrue(button(scene,"En vivo").isVisible());
+                assertTrue(picker.isDisabled());
+                button(scene, "Detener guía").fire();
+                pulse();
+                assertNull(scene.getRoot().lookup("GuidePanel"));
+                assertFalse(picker.isDisabled());
+                assertTrue(tokens.isEmpty());
                 button(scene, "GPT-Live 1.2").fire();
                 assertFalse(password.isVisible());
                 button(scene, "Conectar").fire();
@@ -116,7 +134,8 @@ class AppTest {
                 click(pet);
                 assertTrue(window.getWidth() <= 108);
                 app.stop();
-                var reopened = new AssistantApp(file.getParent(), name -> null, connect);
+                var reopened = new AssistantApp(file.getParent(), name -> null, connect,
+                        panel -> fail("Unexpected capture"));
                 var next = new Stage();
                 reopened.start(next);
                 window.hide();

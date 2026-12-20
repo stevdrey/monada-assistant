@@ -1,6 +1,6 @@
 # Monada Assistant
 
-Monada is a Spanish-speaking desktop assistant for Linux. Its floating companion can talk with you through [GPT-Live 1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2), run a small set of approved commands, and guide you through a practice order in Chrome. You can try the tutorial by typing, without an API key.
+Monada is a Spanish-speaking desktop assistant for Linux. Its floating companion can talk with you through [GPT-Live 1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2), run approved commands or [guide you through a shared window](#visual-guide). You can try the order tutorial by typing, without an API key.
 
 | Roko · Wolf | Muna · Cat |
 | --- | --- |
@@ -38,6 +38,34 @@ Press **Esc** to cancel a pending decision. With no decision pending, **Esc** en
 The exercise runs in memory. It has no server and cannot submit orders. Monada uses a temporary Chrome profile and closes its own browser window on exit. Your usual tabs stay separate.
 
 ![Verified practice order with four lunches and a 12:30 delivery](docs/pedido.png)
+
+## Visual guide
+
+**Stop sharing before entering credentials, opening private data or speaking a code.** Local checks can miss sensitive information. For more control, review each step separately.
+
+1. Open a window with fictional data, such as the practice order. Close unrelated tabs and hide notifications. Use headphones.
+2. From the idle panel, choose **Guía visual**. This starts a separate workflow from the voice-only button. If needed, enter a key and choose **Guardar y elegir**. Otherwise choose **Elegir ventana**.
+3. Choose one application window in GNOME. Monada starts checking the selected window locally. Click the preview to enlarge it. At this point the guide has not opened the microphone or started a paid session.
+4. Choose one of the following sharing modes. Both start a paid GPT-Live call with microphone audio and video. Ask “¿Qué hago ahora? Guiame un paso a la vez.”
+5. Select **Detener guía** or press **Esc** in the guide panel to end the call and release the capture. Each guide has a five-minute limit. To restart, select the window and approve sharing again.
+
+| Mode | What the model receives |
+| --- | --- |
+| **Enviar paso** | A video track showing the reviewed image. Choose **Revisar otro paso** to freeze a new local preview. Send it only when ready. The microphone remains live while reviewing subsequent steps. |
+| **En vivo** | A video track updated automatically with locally cleared images of the selected window, roughly once per second. Changes in the same window, including tab switches, can be shared without another prompt. |
+
+![Local preview of the fictional order before a visual session](docs/visual-preview.png)
+
+### Privacy controls and limits
+
+- Monada requests a single window through the [desktop portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html). It excludes monitors, the camera and system audio. It does not request persistent permission.
+- A local Python helper listens for accessibility focus and window activation events. It checks for [password fields](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/enum.Role.html) and sensitive labels without requesting field values. Events from other applications can also stop a guide.
+- The helper samples pixels in memory, including while waiting for a decision. Tesseract reads the candidate image locally. Rules check for login prompts, passwords, verification codes, keys, payment details and other patterns. Only the inspected pixels can reach the preview or the outgoing video canvas. The raw PipeWire stream never connects to the WebRTC sender.
+- A detected risk, unreadable image, low OCR confidence, missing dependency or capture failure stops the guide. Stopping discards queued images and shuts down both video and microphone. There is no automatic resume or option to forward a rejected image.
+- **This is a heuristic filter.** Unlabeled secrets, small print, nontext content and unsupported accessibility controls may escape detection. Ordinary windows can trigger false alarms. Speech is not screened. The helper needs to see pixels locally to classify them. Monada does not write frames, recognized text or recordings to disk. Stopping cannot retract images already sent. [Earlier frames can remain in the Live conversation](https://developers.openai.com/api/docs/guides/voice-webrtc#share-video).
+- Java sends the SDP offer to [OpenAI's Live sessions endpoint](https://developers.openai.com/api/reference/resources/live/methods/create/). An isolated Chrome instance handles WebRTC audio and H.264 video. The key stays in Java. The visual guide has no desktop tools. It gives spoken instructions and treats window content as untrusted. The separate voice-only workflow retains its approved tools.
+
+Visual sharing targets Fedora GNOME on Wayland with the GNOME desktop portal, Chrome Stable, PipeWire, GStreamer, Python 3, PyGObject, libportal, AT-SPI, Pillow and Tesseract. The Fedora packages for the helper include `python3-gobject-base`, `python3-pillow`, `libportal`, `at-spi2-core`, `gstreamer1-plugins-base`, `pipewire-gstreamer`, `tesseract-libs` and `tesseract-langpack-eng`. The helper also uses `spa.traineddata` when installed under `/usr/share/tesseract/tessdata`.
 
 ## Voice options
 
@@ -93,7 +121,7 @@ The examples below use Spanish because the app currently recognizes Spanish comm
 - JavaFX displays the companion and action previews. Typed commands, local speech and Live proposals share one allowlist. Free text is limited to note content and search terms. Arbitrary shell execution is unavailable.
 - The [primary Live WebSocket](https://developers.openai.com/api/reference/resources/live/primary-websocket) carries mono PCM16 at 24 kHz. Recording begins after `session.started`. The client requests `session.close`, waits up to five seconds for confirmation and never reconnects automatically.
 - [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation) exposes one structured function, `desktop_action`. The client validates completed calls, deduplicates them and returns each result by `call_id`. Transcripts are for display only.
-- The app can check the three practice fields. It does not capture the screen, share video, learn procedures or operate arbitrary applications. An approved action that has already started may finish after the call ends.
+- Only the visual guide requests window capture. The voice-only and local workflows can check the three practice fields. They do not learn procedures or operate arbitrary applications. An approved action that has already started may finish after the call ends.
 - Monada does not save audio or conversation history to disk. External applications and service providers have their own retention policies.
 
 ## Verification
@@ -105,5 +133,9 @@ The examples below use Spanish because the app currently recognizes Spanish comm
 ```
 
 The default suite uses headless JavaFX, simulated Live events and synthetic audio over local pipes. UI tests use temporary directories, fictional credentials and a simulated connection to verify key lookup and persistence across restarts. Integration tests require the downloaded model, Chrome, eSpeak NG and FFmpeg. They exercise the form in headless Chrome and run real diagnostic commands. The GTK option briefly displays the panel on the desktop. Automated tests use neither a real microphone nor a paid API session.
+
+Visual integration tests require the helper dependencies and `fc-match`. They use generated images, a synthetic GStreamer source, simulated accessibility events and two local WebRTC peers with simulated audio. The tests do not grant access to a real window. To run just the local privacy tests, use `/usr/bin/python3 -I -B src/test/python/test_screen_guard.py`.
+
+For a manual visual check, share only the practice window. Confirm that the preview matches it and try each mode in a separate session. Use fictional data to check interruption, for example by typing the word “Password” in a large font in a shared test document. Verify that the guide ends, the capture indicator disappears and restarting requires fresh permission. Live OpenAI video, microphone hardware and an actual portal-selected window still require an end-to-end check.
 
 To check a real call, connect with your key, ask for the time and request `espacio en disco`. Cancel the first proposal and confirm a second request. Verify that the assistant reports the result, **Finalizar sesión** releases the microphone and the panel confirms closure. Validation with the live provider and physical audio hardware is still pending.

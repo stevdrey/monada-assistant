@@ -22,6 +22,7 @@ public final class AssistantApp extends Application {
     private final Path preference;
     private final ApiKeyStore apiKeys;
     private final BiConsumer<LiveSession, String> connector;
+    private final Consumer<GuidePanel> selectWindow;
     private Mascot mascot;
     private final MenuButton picker = new MenuButton();
     private final Desktop desktop = new Desktop();
@@ -33,10 +34,13 @@ public final class AssistantApp extends Application {
     private final StackPane root = new StackPane();
     private final Label state = new Label("En reposo");
     private final Label message = new Label();
+    private final ScrollPane bubble = new ScrollPane(message);
     private final TextField text = new TextField();
     private final PasswordField key = new PasswordField();
     private final Button local = button("Voz local", "soft", this::listen);
-    private final Button live = button("GPT-Live 1.2", "primary", this::toggleLive);
+    private final Button live = button("GPT-Live 1.2", "primary", () -> toggleLive(false));
+    private final Button visual = button("Guía visual", "chip", () -> toggleLive(true));
+    private final HBox voiceActions = new HBox(8,live,local);
     private final Button speak = button("Voz sí", "tiny", this::toggleSpeaker);
     private final Button accept = button("Confirmar", "primary", this::approve);
     private final Button reject = button("Cancelar", "soft", this::cancel);
@@ -47,6 +51,8 @@ public final class AssistantApp extends Application {
     private Stage stage;
     private boolean expanded, dragged, muted, busy, preparing, recording, consent, ending;
     private boolean needsKey;
+    private boolean visualConsent;
+    private GuidePanel guide;
     private double dx, dy;
     private long since;
     private Command pending;
@@ -58,13 +64,15 @@ public final class AssistantApp extends Application {
 
     public AssistantApp() {
         this(Path.of(System.getProperty("user.home"), ".config", "monada-assistant"),
-                System::getenv, LiveSession::connect);
+                System::getenv, LiveSession::connect, GuidePanel::selectWindow);
     }
 
-    AssistantApp(Path directory, Function<String, String> environment, BiConsumer<LiveSession, String> connector) {
+    AssistantApp(Path directory, Function<String, String> environment, BiConsumer<LiveSession, String> connector,
+                 Consumer<GuidePanel> selectWindow) {
         this.preference = directory.resolve("mascot");
         this.apiKeys = new ApiKeyStore(directory, environment);
         this.connector = connector;
+        this.selectWindow = selectWindow;
     }
 
     @Override public void start(Stage window) {
@@ -153,14 +161,14 @@ public final class AssistantApp extends Application {
         message.setMaxWidth(315);
         message.setMinHeight(Region.USE_PREF_SIZE);
         message.getStyleClass().add("message");
-        var bubble = new ScrollPane(message);
         bubble.setFitToWidth(true);
         bubble.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         bubble.setMinHeight(86);
         VBox.setVgrow(bubble, Priority.ALWAYS);
         message.textProperty().addListener((o,old,next) -> bubble.setVvalue(session != null && pending == null ? 1 : 0));
 
-        shortcuts.getChildren().addAll(shortcut("Tutorial","tutorial"),shortcut("Disco","disco"),shortcut("Ayuda","ayuda"));
+        shortcuts.getChildren().addAll(visual,shortcut("Tutorial","tutorial"),shortcut("Disco","disco"),shortcut("Ayuda","ayuda"));
+        visual.setTooltip(new Tooltip("Compartir una ventana con GPT-Live 1.2"));
         text.setPromptText("Escribí un comando…");
         text.setOnAction(e -> submit());
         HBox.setHgrow(text,Priority.ALWAYS);
@@ -177,7 +185,7 @@ public final class AssistantApp extends Application {
         local.setPrefWidth(135);
         accept.setPrefWidth(170);
         reject.setPrefWidth(135);
-        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,new HBox(8,live,local));
+        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,voiceActions);
         refresh();
     }
 
@@ -212,8 +220,9 @@ public final class AssistantApp extends Application {
     }
 
     private void collapse() {
+        if (guide != null) { guide.stopGuide(); return; }
         if (pending != null || consent) { cancel(); return; }
-        if (session != null) { toggleLive(); return; }
+        if (session != null) { toggleLive(false); return; }
         if (recording || preparing) {
             turn++;
             recording = preparing = false;
@@ -255,7 +264,7 @@ public final class AssistantApp extends Application {
     }
 
     private void request(Command command, Consumer<String> reply) {
-        if (busy || pending != null || consent || recording || preparing || ending) {
+        if (busy || pending != null || consent || recording || preparing || ending || guide != null) {
             if (reply != null) reply.accept("Ocupado. No se ejecutó la solicitud.");
             return;
         }
@@ -339,7 +348,8 @@ public final class AssistantApp extends Application {
         });
     }
 
-    private void toggleLive() {
+    private void toggleLive(boolean visualMode) {
+        if (guide != null) return;
         sound.silence();
         if (session != null) {
             ending = true;
@@ -350,6 +360,7 @@ public final class AssistantApp extends Application {
             session.close();
         } else {
             try {
+                visualConsent = visualMode;
                 showConsent(apiKeys.resolve("").isEmpty());
             } catch (IOException error) {
                 show("No pude leer monada-secrets.properties. Revisá el archivo y sus permisos.");
@@ -360,8 +371,10 @@ public final class AssistantApp extends Application {
     private void showConsent(boolean promptForKey) {
         needsKey = promptForKey;
         consent = true;
-        show("OpenAI recibirá tu voz y los resultados aprobados. Live y su modelo delegado tienen costo. Máximo 5 min."
-                + (needsKey ? "\nLa clave se guardará sin cifrar en tu perfil local." : "\nUsá auriculares."));
+        String details = visualConsent
+                ? "Elegí una ventana. Al compartir, OpenAI recibe voz e imágenes. Tiene costo (máx. 5 min). El filtro puede fallar. Ocultá claves y accesos."
+                : "OpenAI recibirá tu voz y los resultados aprobados. Live y su modelo delegado tienen costo. Máximo 5 min.";
+        show(details + (needsKey ? "\nLa clave se guardará sin cifrar en tu perfil local." : "\nUsá auriculares."));
         if (needsKey) key.requestFocus();
     }
 
@@ -385,6 +398,10 @@ public final class AssistantApp extends Application {
         }
         key.clear();
         consent = false;
+        if (visualConsent) {
+            openGuide(token);
+            return;
+        }
         int id = ++turn;
         caption = "";
         since = 0;
@@ -430,6 +447,23 @@ public final class AssistantApp extends Application {
         connector.accept(session, token);
     }
 
+    private void openGuide(String token) {
+        guide = new GuidePanel(mascot, token, status -> {
+            if (guide == null) return;
+            state.setText(status);
+            pet.listening = status.startsWith("●");
+            pet.waiting = !pet.listening;
+        }, reason -> {
+            card.getChildren().remove(guide);
+            guide = null;
+            show(reason);
+        });
+        VBox.setVgrow(guide, Priority.ALWAYS);
+        card.getChildren().add(guide);
+        refresh();
+        selectWindow.accept(guide);
+    }
+
     private void tick() {
         long seconds = (System.nanoTime()-since) / 1_000_000_000;
         state.setText("● Live %02d:%02d".formatted(seconds/60,seconds%60));
@@ -448,7 +482,9 @@ public final class AssistantApp extends Application {
     private void refresh() {
         boolean online = session != null;
         boolean choosing = pending != null || consent;
-        boolean idle = !busy && !recording && !preparing && !online && !choosing;
+        boolean idle = !busy && !recording && !preparing && !online && !choosing && guide == null;
+        visible(bubble,guide == null);
+        visible(voiceActions,guide == null);
         picker.setDisable(!idle);
         visible(shortcuts,idle);
         visible(composer,idle);
@@ -456,13 +492,20 @@ public final class AssistantApp extends Application {
         visible(key,consent && needsKey);
         visible(local,!online && !choosing);
         visible(live,online || !choosing);
-        visible(speak,!online);
+        visible(speak,!online && guide == null);
         local.setDisable(preparing || busy);
         local.setText(recording ? "Terminar" : "Voz local");
         live.setText(online ? "Finalizar sesión" : "GPT-Live 1.2");
         live.setDisable(ending || !online && !idle);
         live.setStyle(online ? "-fx-background-color: #b53556; -fx-text-fill: white;" : "");
         accept.setText(!consent ? "Confirmar" : needsKey ? "Guardar y conectar" : "Conectar");
+        if (consent && visualConsent) accept.setText(needsKey ? "Guardar y elegir" : "Elegir ventana");
+        if (guide != null) {
+            pet.waiting = true;
+            pet.listening = false;
+            state.setText("Selección local");
+            return;
+        }
         pet.waiting = choosing;
         pet.listening = recording || online && since > 0 && !ending;
         if (online && since > 0 && !ending) tick();
@@ -472,6 +515,7 @@ public final class AssistantApp extends Application {
 
     @Override public void stop() {
         key.clear();
+        if (guide != null) guide.stopGuide();
         if (session != null) session.close();
         timer.stop();
         turn++;

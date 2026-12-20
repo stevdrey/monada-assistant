@@ -62,3 +62,4 @@
 }
 .card:roko .text-field:focused { -fx-border-color: #5fcecb; }
 .card:roko .button:focused { -fx-effect: dropshadow(gaussian,#5fcecb88,5,0.25,0,0); }
+.stop, .card:roko .stop { -fx-background-color: #b53556; -fx-text-fill: white; }
