@@ -1,7 +1,9 @@
 package io.github.stevdrey.monada;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.concurrent.*;
+import java.util.function.LongSupplier;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 
@@ -17,6 +19,7 @@ final class VisualGuide implements AutoCloseable {
     private final WindowCapture capture = new WindowCapture();
     private final Events ui;
     private final Mascot mascot;
+    private final LongSupplier clock;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon(true).factory());
     private volatile boolean closed;
@@ -25,16 +28,25 @@ final class VisualGuide implements AutoCloseable {
     private boolean continuous;
     private byte[] preview;
     private byte[] next;
+    private byte[] previous;
     private long lastFrame;
-    private final long created = System.nanoTime();
+    private long lastChange;
+    private boolean transmitting;
+    private final long created;
 
     VisualGuide(Events ui, Mascot mascot) {
+        this(ui, mascot, System::nanoTime);
+    }
+
+    VisualGuide(Events ui, Mascot mascot, LongSupplier clock) {
         this.ui = ui;
         this.mascot = mascot;
+        this.clock = clock;
+        created = clock.getAsLong();
     }
 
     void selectWindow() {
-        timer.scheduleAtFixedRate(this::checkCapture, 1, 1, SECONDS);
+        timer.scheduleAtFixedRate(this::checkCapture, 200, 200, TimeUnit.MILLISECONDS);
         Thread.startVirtualThread(() -> {
             try {
                 capture.open();
@@ -45,26 +57,48 @@ final class VisualGuide implements AutoCloseable {
         });
     }
 
-    private synchronized void checkCapture() {
-        long now = System.nanoTime();
-        if (lastFrame == 0 && now - created > SECONDS.toNanos(90))
+    synchronized void checkCapture() {
+        if (closed) return;
+        long now = clock.getAsLong();
+        if (previous == null && now - created > SECONDS.toNanos(90))
             stop("Se agotó el tiempo para elegir una ventana.");
-        else if (lastFrame != 0 && now - lastFrame > SECONDS.toNanos(7))
+        else if (previous != null && now - lastFrame >= SECONDS.toNanos(4))
             stop("Guía detenida. El filtro local dejó de responder.");
+        else if (transmitting && now - lastChange >= SECONDS.toNanos(8))
+            stop("Guía detenida por precaución. La imagen no cambió durante 8 segundos. Micrófono apagado.");
         else if (!started && now - created > SECONDS.toNanos(150))
             stop("Se cerró la vista previa por inactividad.");
     }
 
     synchronized void inspected(byte[] frame) {
+        checkCapture();
         if (closed) return;
-        lastFrame = System.nanoTime();
+        lastFrame = clock.getAsLong();
+        // PipeWire can replay the previous image with a new timestamp.
+        boolean changed = !Arrays.equals(previous, frame);
+        if (changed) {
+            lastChange = lastFrame;
+            previous = frame;
+        }
         if (reviewNext) {
             reviewNext = false;
             preview = frame;
             ui.preview(frame, !started);
-        } else if (continuous) {
+        } else if (continuous && changed) {
             next = frame; // Never queue a backlog of window contents.
         }
+    }
+
+    synchronized void published() {
+        if (closed || transmitting) return;
+        transmitting = true;
+        lastChange = clock.getAsLong();
+        ui.connected(continuous);
+    }
+
+    private synchronized boolean canTransmit() {
+        checkCapture();
+        return !closed;
     }
 
     synchronized void review() {
@@ -72,9 +106,10 @@ final class VisualGuide implements AutoCloseable {
     }
 
     synchronized void approve(boolean live, Runnable connect) {
+        checkCapture();
         if (closed || preview == null || (started && live)) return;
         continuous = live;
-        next = preview;
+        next = live ? previous : preview;
         preview = null;
         if (!started) {
             started = true;
@@ -84,6 +119,7 @@ final class VisualGuide implements AutoCloseable {
     }
 
     synchronized byte[] take() {
+        checkCapture();
         byte[] frame = next;
         next = null;
         return frame;
@@ -91,7 +127,7 @@ final class VisualGuide implements AutoCloseable {
 
     void startCall(String token) {
         Thread.startVirtualThread(() -> {
-            try (var peer = new GuidePeer(() -> !closed, false)) {
+            try (var peer = new GuidePeer(this::canTransmit, false)) {
                 if (closed) return;
                 peer.connect(token, mascot);
                 long deadline = System.nanoTime() + SECONDS.toNanos(18);
@@ -103,7 +139,7 @@ final class VisualGuide implements AutoCloseable {
                         ready = true;
                         if (!published && frame != null) {
                             published = true;
-                            ui.connected(continuous);
+                            published();
                         }
                         if (update.text() != null && !update.text().isBlank()) ui.caption(update.text());
                     } else if (System.nanoTime() > deadline) {
@@ -120,7 +156,7 @@ final class VisualGuide implements AutoCloseable {
     private synchronized void stop(String reason) {
         if (closed) return;
         closed = true;
-        preview = next = null;
+        preview = next = previous = null;
         capture.close();
         timer.shutdownNow();
         ui.ended(reason);

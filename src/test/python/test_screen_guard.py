@@ -38,7 +38,8 @@ class GuardTest(unittest.TestCase):
         for text in ("Iniciar sesi6n", "Contrasefia", "API key", "Clave de acceso", "authenticator",
                      "Verify your verification code", "JWT Token", "MFA", "Cédigo de verificacién",
                      "PIN", "Recuperación", "OTP", "123 456", "tarjeta", "example@example.invalid",
-                     "BEGIN PRIVATE KEY", ".env", "passkey", "sk-test_example", "••••••"):
+                     "BEGIN PRIVATE KEY", ".env", "passkey", "sk-test_example", "••••••",
+                     "Iniclar sesion", "C0ntra5ena", "Pa55word"):
             with self.subTest(text=text):
                 self.assertEqual(mod["PRIVATE"], mod["decision"](text, 99))
         for value, conf in [("",99),("   ",99),("Normal page",24)]:
@@ -58,6 +59,35 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(0,code)
         self.assertEqual(image.tobytes(),Image.open(io.BytesIO(png)).tobytes())
 
+    def test_different_layout_vetoes_confident_but_incomplete_read(self):
+        with patch.object(self.ocr, "read", side_effect=[("Welcome home",95), ("Contraseña",24)]) as read:
+            code, png = mod["inspect_image"](self.fixture("Welcome home"), self.ocr)
+            self.assertEqual(mod["PRIVATE"], code)
+            self.assertIsNone(png)
+            self.assertEqual([11,6], [call.args[1] for call in read.call_args_list])
+
+    def test_final_login_frame_of_a_burst_reaches_classifier(self):
+        pipeline = Gst.parse_launch(mod["capture_pipeline"](
+            "appsrc name=source format=time caps=video/x-raw,format=RGB,width=780,height=160,framerate=60/1"))
+        source = pipeline.get_by_name("source")
+        sink = pipeline.get_by_name("frames")
+        previous = self.fixture("New order for four lunches").tobytes()
+        login = self.fixture("Iniciar sesión     Contraseña").tobytes()
+        try:
+            pipeline.set_state(Gst.State.PLAYING)
+            for ms in (0, 1000, 2000, 2100, 2400, 3000, 3017, 3034):
+                buf = Gst.Buffer.new_wrapped(login if ms == 3034 else previous)
+                buf.pts = ms * Gst.MSECOND
+                buf.duration = Gst.SECOND // 60
+                source.emit("push-buffer",buf)
+                sample = sink.emit("try-pull-sample", Gst.SECOND)
+                self.assertIsNotNone(sample, f"Missing update at {ms} ms")
+            buf = sample.get_buffer()
+            image = Image.frombytes("RGB", (780,160), buf.extract_dup(0,buf.get_size()))
+            self.assertEqual((mod["PRIVATE"],None),mod["inspect_image"](image,self.ocr))
+        finally:
+            pipeline.set_state(Gst.State.NULL)
+
     def guard(self):
         cls = mod["WindowGuard"]
         guard = cls.__new__(cls)
@@ -73,6 +103,16 @@ class GuardTest(unittest.TestCase):
         source.get_name.assert_not_called()
         source.get_text.assert_not_called()
 
+    def test_password_becoming_visible_even_without_focus(self):
+        for role in [Atspi.Role.PASSWORD_TEXT, Atspi.Role.LABEL]:
+            guard = self.guard()
+            source = Mock()
+            source.get_role.return_value = role
+            source.get_name.return_value = "Iniciar sesión"
+            guard.focus(SimpleNamespace(source=source, detail1=1, type="object:state-changed:showing"))
+            self.assertEqual(mod["PRIVATE"], guard.reason)
+            source.get_text.assert_not_called()
+
     def test_monitor_or_multiple_windows_are_not_allowed(self):
         for streams in ([], [(1,{"source_type":1})], [(1,{} )], [(1,{"source_type":2})]*2):
             guard = self.guard()
@@ -81,6 +121,19 @@ class GuardTest(unittest.TestCase):
             guard.started(session, None)
             session.open_pipewire_remote.assert_not_called()
             self.assertEqual(mod["UNCERTAIN"],guard.reason)
+
+    def test_window_stream_cannot_open_without_all_accessibility_listeners(self):
+        guard = self.guard()
+        session = Mock()
+        session.get_streams.return_value.unpack.return_value = [(1,{"source_type":2})]
+        atspi = Mock()
+        listener = atspi.EventListener.new.return_value
+        listener.register.side_effect = [True,False]
+        with patch.dict(guard.started.__globals__, Atspi=atspi):
+            guard.started(session, None)
+        self.assertEqual(mod["UNAVAILABLE"],guard.reason)
+        session.open_pipewire_remote.assert_not_called()
+        self.assertEqual("object:state-changed:showing", listener.register.call_args.args[0])
 
     def test_synthetic_video_source_and_pending_focus_change(self):
         guard = self.guard()

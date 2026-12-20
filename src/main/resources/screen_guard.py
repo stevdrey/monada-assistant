@@ -10,7 +10,7 @@ import sys
 import time
 import unicodedata
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 # Negative codes carry a reason only. Never write recognized text to either stream.
 PRIVATE, UNCERTAIN, UNAVAILABLE, CLOSED = -1, -2, -3, -4
@@ -21,8 +21,8 @@ def sensitive(text):
     folded = unicodedata.normalize("NFKD", text.casefold())
     plain = "".join(ch for ch in folded if not unicodedata.combining(ch))
     compact = re.sub("[^a-z0-9]", "", plain)
-    if re.search(r"contras[e3]|passw[o0]|passcode|passphrase|passkey|clave|acceso|"
-                 r"recuperaci[o0]|iniciarsesi|inicias[e3]si|ingresar?alacuenta|acceder|"
+    if re.search(r"c[o0]ntra[s5][e3]|pa[s5][s5]w[o0]|passcode|passphrase|passkey|clave|acceso|"
+                 r"recuperaci[o0]|[i1l]n[i1l]c[i1l]ar?s[e3][s5][i1l]|ingresar?alacuenta|acceder|"
                  r"identificate|correoelectronico|enter(your)?email|username|nombredeusuario|"
                  r"autentic|authenticat|verificaci|verificati|iniciodesesi|"
                  r"sign[i1l]n|signup|l[o0]gin|logon|unlock|desbloque|resetcode|"
@@ -72,22 +72,31 @@ class LocalOcr:
         languages = b"eng+spa" if os.path.isfile(directory + "/spa.traineddata") else b"eng"
         if not self.api or lib.TessBaseAPIInit3(self.api, directory.encode(), languages):
             raise RuntimeError()
-        lib.TessBaseAPISetPageSegMode(self.api, 11)  # Sparse UI labels
 
-    def check(self, image):
-        pixels = image.convert("L").tobytes()
+    def read(self, image, mode):
+        pixels = image.tobytes()
         lib, api = self.lib, self.api
+        lib.TessBaseAPISetPageSegMode(api, mode)
         lib.TessBaseAPISetImage(api, pixels, image.width, image.height, 1, image.width)
         lib.TessBaseAPISetSourceResolution(api, 96)
         result = lib.TessBaseAPIGetUTF8Text(api)
         try:
             if not result:
-                return UNCERTAIN
-            return decision(c.string_at(result).decode("utf-8"), lib.TessBaseAPIMeanTextConf(api))
+                return "", 0
+            return c.string_at(result).decode("utf-8"), lib.TessBaseAPIMeanTextConf(api)
         finally:
             if result:
                 lib.TessDeleteText(result)
             lib.TessBaseAPIClear(api)
+
+    def check(self, image):
+        gray = image.convert("L")
+        # Sparse UI labels first. A second layout can recover words missed in a form.
+        verdict = decision(*self.read(gray, 11))
+        if verdict:
+            return verdict
+        block, _ = self.read(ImageOps.autocontrast(gray), 6)
+        return PRIVATE if sensitive(block) else 0
 
     def close(self):
         self.lib.TessBaseAPIDelete(self.api)
@@ -112,6 +121,14 @@ def send(code, png=None):
     if png:
         stream.write(png)
     stream.flush()
+
+
+def capture_pipeline(source):
+    # Rate-limit on the consumer side. A dropping videorate can discard the final
+    # update of a burst before it reaches the one-slot sink.
+    return (f"{source} ! queue leaky=downstream max-size-buffers=1 ! "
+            "videoconvert ! video/x-raw,format=RGB ! "
+            "appsink name=frames max-buffers=1 drop=true sync=false")
 
 
 class WindowGuard:
@@ -139,7 +156,8 @@ class WindowGuard:
             if role == Atspi.Role.PASSWORD_TEXT:
                 self.stop(PRIVATE)
             elif event.type == "window:activate" or role in (
-                    Atspi.Role.ENTRY, Atspi.Role.TEXT, Atspi.Role.DIALOG, Atspi.Role.ALERT):
+                    Atspi.Role.ENTRY, Atspi.Role.TEXT, Atspi.Role.DIALOG, Atspi.Role.ALERT,
+                    Atspi.Role.LABEL):
                 if sensitive(source.get_name() or ""):
                     self.stop(PRIVATE)
         except Exception:
@@ -160,22 +178,24 @@ class WindowGuard:
             streams = session.get_streams().unpack()
             if len(streams) != 1 or streams[0][1].get("source_type") != int(Xdp.OutputType.WINDOW):
                 return self.stop(UNCERTAIN)
+            # The portal destroys its temporary controls when selection finishes.
+            # Start observing the desktop only after the grant, before opening the stream.
+            self.listener = Atspi.EventListener.new(self.focus, None)
+            for event in ("object:state-changed:focused", "object:state-changed:showing", "window:activate"):
+                if not self.listener.register(event):
+                    return self.stop(UNAVAILABLE)
             node = int(streams[0][0])
             fd = session.open_pipewire_remote()
             if node <= 0 or fd < 0:
                 return self.stop(UNAVAILABLE)
             serial = int(streams[0][1].get("pipewire-serial", 0))
             target = f"target-object={serial}" if serial > 0 else f"path={node}"
-            self.pipeline = Gst.parse_launch(
-                f"pipewiresrc fd={fd} {target} keepalive-time=1000 ! "
-                "queue leaky=downstream max-size-buffers=1 ! videorate max-rate=2 drop-only=true ! "
-                "videoconvert ! video/x-raw,format=RGB ! "
-                "appsink name=frames max-buffers=1 drop=true sync=false")
+            self.pipeline = Gst.parse_launch(capture_pipeline(f"pipewiresrc fd={fd} {target} keepalive-time=1000"))
             self.sink = self.pipeline.get_by_name("frames")
             if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
                 return self.stop(UNAVAILABLE)
             self.last = time.monotonic()
-            GLib.timeout_add(750, self.sample)
+            GLib.timeout_add(250, self.sample)
         except Exception:
             self.stop(UNAVAILABLE)
 
@@ -187,7 +207,7 @@ class WindowGuard:
                 return self.stop(CLOSED)
             sample = self.sink.emit("try-pull-sample", 0)
             if not sample:
-                if time.monotonic() - self.last > 6:
+                if time.monotonic() - self.last > 3:
                     return self.stop(UNCERTAIN)
                 return True
             self.last = time.monotonic()
@@ -205,7 +225,7 @@ class WindowGuard:
             data = buf.extract_dup(offset, size)
             image = Image.frombytes("RGB", (info.width, info.height), data, "raw", "RGB", stride)
             code, png = inspect_image(image, self.ocr)
-            if code or time.monotonic() - self.last > 4:
+            if code or time.monotonic() - self.last > 3:
                 return self.stop(code or UNCERTAIN)
             # Give queued focus and portal events priority before releasing this exact frame.
             GLib.idle_add(self.release, png)
@@ -217,7 +237,7 @@ class WindowGuard:
         if self.reason is None:
             try:
                 send(0, png)
-                GLib.timeout_add(750, self.sample)
+                GLib.timeout_add(350, self.sample)
             except OSError:
                 return self.stop(CLOSED)
         return False
@@ -225,10 +245,6 @@ class WindowGuard:
     def run(self):
         if Atspi.init() not in (0, 1):
             return UNAVAILABLE
-        self.listener = Atspi.EventListener.new(self.focus, None)
-        for event in ("object:state-changed:focused", "window:activate"):
-            if not self.listener.register(event):
-                return UNAVAILABLE
         GLib.io_add_watch(0, GLib.PRIORITY_HIGH, GLib.IO_HUP | GLib.IO_ERR,
                           lambda *_: self.stop(CLOSED))
         self.portal = Xdp.Portal.new()

@@ -47,20 +47,21 @@ The exercise runs in memory. It has no server and cannot submit orders. Monada u
 2. From the idle panel, choose **Guía visual**. This starts a separate workflow from the voice-only button. If needed, enter a key and choose **Guardar y elegir**. Otherwise choose **Elegir ventana**.
 3. Choose one application window in GNOME. Monada starts checking the selected window locally. Click the preview to enlarge it. At this point the guide has not opened the microphone or started a paid session.
 4. Choose one of the following sharing modes. Both start a paid GPT-Live call with microphone audio and video. Ask “¿Qué hago ahora? Guiame un paso a la vez.”
-5. Select **Detener guía** or press **Esc** in the guide panel to end the call and release the capture. Each guide has a five-minute limit. To restart, select the window and approve sharing again.
+5. Select **Detener guía** or press **Esc** in the guide panel to end the call and release the capture. Each guide has a five-minute limit. Both modes end after eight seconds of identical images during a call, even when a page is simply idle. To restart, select the window and approve sharing again.
 
 | Mode | What the model receives |
 | --- | --- |
 | **Enviar paso** | A video track showing the reviewed image. Choose **Revisar otro paso** to freeze a new local preview. Send it only when ready. The microphone remains live while reviewing subsequent steps. |
-| **En vivo** | A video track updated automatically with locally cleared images of the selected window, roughly once per second. Changes in the same window, including tab switches, can be shared without another prompt. |
+| **En vivo** | A video track updated automatically with locally cleared changes in the selected window. Changes in the same window, including tab switches, can be shared without another prompt. |
 
 ![Local preview of the fictional order before a visual session](docs/visual-preview.png)
 
 ### Privacy controls and limits
 
 - Monada requests a single window through the [desktop portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html). It excludes monitors, the camera and system audio. It does not request persistent permission.
-- A local Python helper listens for accessibility focus and window activation events. It checks for [password fields](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/enum.Role.html) and sensitive labels without requesting field values. Events from other applications can also stop a guide.
-- The helper samples pixels in memory, including while waiting for a decision. Tesseract reads the candidate image locally. Rules check for login prompts, passwords, verification codes, keys, payment details and other patterns. Only the inspected pixels can reach the preview or the outgoing video canvas. The raw PipeWire stream never connects to the WebRTC sender.
+- A local Python helper listens for accessibility focus, visibility and window activation events. It checks for [password fields](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/enum.Role.html) and sensitive labels without requesting field values. Events from other applications can also stop a guide.
+- The helper samples the newest available image in memory, including while waiting for a decision. It applies Tesseract locally to sparse labels and checks a second, contrast-adjusted reading for sensitive text. Rules check for login prompts, passwords, verification codes, keys, payment details and other patterns. Only inspected pixels can reach the preview or outgoing video canvas. The raw PipeWire stream never connects to the WebRTC sender.
+- The capture pipeline keeps the latest frame, including the final update in a rapid burst. The consumer controls the sampling rate. A four-second gap in checked images ends the guide. During a call, repeated images cannot extend the separate eight-second inactivity deadline. [PipeWire can resend the last buffer with an updated timestamp](https://github.com/PipeWire/pipewire/blob/master/src/gst/gstpipewiresrc.c), so the guide compares image bytes. Even a small animation can count as a change. A changing image is no guarantee that every region is up to date.
 - A detected risk, unreadable image, low OCR confidence, missing dependency or capture failure stops the guide. Stopping discards queued images and shuts down both video and microphone. There is no automatic resume or option to forward a rejected image.
 - **This is a heuristic filter.** Unlabeled secrets, small print, nontext content and unsupported accessibility controls may escape detection. Ordinary windows can trigger false alarms. Speech is not screened. The helper needs to see pixels locally to classify them. Monada does not write frames, recognized text or recordings to disk. Stopping cannot retract images already sent. [Earlier frames can remain in the Live conversation](https://developers.openai.com/api/docs/guides/voice-webrtc#share-video).
 - Java sends the SDP offer to [OpenAI's Live sessions endpoint](https://developers.openai.com/api/reference/resources/live/methods/create/). An isolated Chrome instance handles WebRTC audio and H.264 video. The key stays in Java. The visual guide has no desktop tools. It gives spoken instructions and treats window content as untrusted. The separate voice-only workflow retains its approved tools.
@@ -136,6 +137,18 @@ The default suite uses headless JavaFX, simulated Live events and synthetic audi
 
 Visual integration tests require the helper dependencies and `fc-match`. They use generated images, a synthetic GStreamer source, simulated accessibility events and two local WebRTC peers with simulated audio. The tests do not grant access to a real window. To run just the local privacy tests, use `/usr/bin/python3 -I -B src/test/python/test_screen_guard.py`.
 
-For a manual visual check, share only the practice window. Confirm that the preview matches it and try each mode in a separate session. Use fictional data to check interruption, for example by typing the word “Password” in a large font in a shared test document. Verify that the guide ends, the capture indicator disappears and restarting requires fresh permission. Live OpenAI video, microphone hardware and an actual portal-selected window still require an end-to-end check.
+For a manual visual check, share only a practice window. Confirm that the preview matches it and try each mode in a separate session. Use fictional data to check interruption, for example by displaying “Password” in a large font. Verify that the guide ends, the capture indicator disappears and restarting requires fresh permission. Run a second session in the same app. To test a delayed prompt after 45 seconds, update a harmless counter every two seconds until the prompt appears. Separately check that a static image triggers the inactivity cutoff. An early stop from another accessibility event does not verify the scheduled prompt.
+
+#### Visual verification on December 20, 2026
+
+The original missed stop could not be attributed to one cause. A local replay of the old desktop flow blocked the prompt after 667 ms. In a separate rapid-update test, the old frame-rate limiter discarded the final update. Regression tests now cover that sequence and repeated copies of a stale frame.
+
+| GPT-Live 1.2 check | Observed result |
+| --- | --- |
+| GNOME window and physical microphone | The test displayed a fictional login prompt after 18 seconds. The panel reported a privacy stop about 417 ms later. None of the 10 images passed to the sender contained the test marker. |
+| Second GNOME session | An accessibility event triggered a privacy stop around 12 seconds, before the scheduled 45-second prompt. The original desktop scenario remains partially verified. |
+| Controlled video and synthetic voice, real API | The assistant identified both words. The local filter rejected the prompt 45.355 seconds into the timed sequence. None of the 92 outgoing images contained the marker. |
+
+In these three checks both media tracks ended and the client received a session close acknowledgment. The temporary test harness checked for a magenta stripe on the fictional prompt at the input to the sender. This checks the specific fixture only. It cannot rule out other missed secrets.
 
 To check a real call, connect with your key, ask for the time and request `espacio en disco`. Cancel the first proposal and confirm a second request. Verify that the assistant reports the result, **Finalizar sesión** releases the microphone and the panel confirms closure. Validation with the live provider and physical audio hardware is still pending.

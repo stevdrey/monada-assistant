@@ -95,7 +95,7 @@ final class GuidePanel extends VBox implements VisualGuide.Events {
             if (local.isError()) { stopGuide(); return; }
             thumbnail.setImage(local);
             status.accept(first ? "Vista local" : "● Micrófono");
-            notice.setText(first ? "Clic para ampliar. «En vivo» comparte los cambios sin otra confirmación."
+            notice.setText(first ? "Clic para ampliar. «En vivo» comparte cada cambio. La guía termina tras 8 s sin cambios."
                     : "Revisá este paso. El micrófono sigue activo.");
             follow.setVisible(first);
             follow.setManaged(first);

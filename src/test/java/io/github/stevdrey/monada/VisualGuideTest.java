@@ -4,16 +4,62 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import java.io.*;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VisualGuideTest implements VisualGuide.Events {
-    private int calls, closures;
+    private int calls, closures, connections;
+    private String reason;
     private byte[] displayed;
 
     @Override public void preview(byte[] bytes, boolean first) { displayed = bytes; }
-    @Override public void connected(boolean continuous) { fail("Unexpected call"); }
+    @Override public void connected(boolean continuous) { connections++; }
     @Override public void caption(String text) { fail("Unexpected caption"); }
-    @Override public void ended(String reason) { closures++; }
+    @Override public void ended(String reason) { this.reason = reason; closures++; }
+
+    @Test void keepaliveCopiesCannotRefreshTheMicrophoneDeadline() {
+        for (boolean live : new boolean[]{true, false}) {
+            var time = new AtomicLong();
+            try (var guide = new VisualGuide(this, Mascot.ROKO, time::get)) {
+                guide.inspected(new byte[]{1});
+                guide.approve(live, () -> calls++);
+                assertNotNull(guide.take());
+                guide.published();
+                for (int second = 1; second <= 8; second++) {
+                    time.set(TimeUnit.SECONDS.toNanos(second));
+                    guide.inspected(new byte[]{1});
+                    assertNull(guide.take());
+                    assertEquals(second == 8, guide.isClosed());
+                }
+                assertTrue(reason.contains("8 segundos"));
+                guide.inspected(new byte[]{2});
+                assertNull(guide.take());
+            }
+        }
+        assertEquals(2, connections);
+        assertEquals(2, closures);
+    }
+
+    @Test void realChangesExtendTheDeadlineButALateFrameCannotReviveTheSession() {
+        var time = new AtomicLong();
+        try (var guide = new VisualGuide(this, Mascot.ROKO, time::get)) {
+            guide.inspected(new byte[]{1});
+            guide.inspected(new byte[]{2});
+            guide.approve(true, () -> calls++);
+            assertArrayEquals(new byte[]{2}, guide.take());
+            guide.published();
+            for (int second = 1; second <= 45; second++) {
+                time.set(TimeUnit.SECONDS.toNanos(second));
+                guide.inspected(new byte[]{(byte) (second / 5 + 2)});
+                assertFalse(guide.isClosed());
+            }
+            time.addAndGet(TimeUnit.SECONDS.toNanos(4));
+            guide.inspected(new byte[]{99});
+            assertTrue(guide.isClosed());
+            assertTrue(reason.contains("filtro local"));
+            assertNull(guide.take());
+        }
+    }
 
     @Test void manualModePinsTheReviewedFrameAndRequiresAnotherDecision() {
         try (var guide = new VisualGuide(this, Mascot.ROKO)) {
