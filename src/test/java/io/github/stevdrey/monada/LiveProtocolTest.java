@@ -17,6 +17,9 @@ class LiveProtocolTest implements LiveProtocol.Events {
     private int ready, ended, proposed, limits;
     private Command command;
     private Consumer<String> completion;
+    private Consumer<byte[]> approval;
+
+    @Override public void reviewBlender(Consumer<byte[]> reply) { approval = reply; }
 
     @Override public void ready() { ready++; }
     @Override public void audio(byte[] data) { playback = data; }
@@ -141,6 +144,57 @@ class LiveProtocolTest implements LiveProtocol.Events {
         protocol.close();
         protocol.classCue("Late cue");
         assertEquals("session.close",sent.getLast().get("type").getAsString());
+    }
+
+    @Test void viewOnlySendsApprovedFrameOnce() {
+        start();
+        call("desktop_action","CLASS_VIEW","");
+        assertNotNull(approval);
+        assertEquals(1,sent.size());
+        assertEquals(0,proposed);
+        approval.accept(new byte[]{1,2});
+        approval.accept(new byte[]{3,4});
+        assertEquals(3,sent.size());
+        var item = sent.get(1).getAsJsonObject("item");
+        assertEquals("function_call_output",item.get("type").getAsString());
+        var image = item.getAsJsonArray("output").get(1).getAsJsonObject();
+        assertEquals("input_image",image.get("type").getAsString());
+        assertEquals("data:image/png;base64,AQI=",image.get("image_url").getAsString());
+    }
+
+    @Test void cancellationAndLateApprovalDoNotSendPixels() {
+        start();
+        call("desktop_action","CLASS_VIEW","");
+        approval.accept(null);
+        approval.accept(new byte[]{1,2});
+        assertFalse(sent.get(1).toString().contains("image_url"));
+        protocol.close();
+        protocol.inspectBlender(new byte[]{1,2});
+        assertEquals("session.close",sent.getLast().get("type").getAsString());
+    }
+
+    @Test void staleVoiceRequestCannotSendAfterClose() {
+        start();
+        call("desktop_action","CLASS_VIEW","");
+        protocol.close();
+        approval.accept(new byte[]{1,2});
+        assertEquals(2,sent.size());
+    }
+
+    @Test void panelImageIsAnExplicitUserMessage() {
+        start();
+        protocol.inspectBlender(new byte[]{1,2});
+        var item = sent.get(1).getAsJsonObject("item");
+        assertEquals("user",item.get("role").getAsString());
+        assertEquals("input_image",item.getAsJsonArray("content").get(1).getAsJsonObject().get("type").getAsString());
+        assertEquals("response.create",sent.getLast().get("type").getAsString());
+    }
+
+    @Test void userCannotNameAnotherWindowThroughTheVisionTool() {
+        start();
+        call("desktop_action","CLASS_VIEW","Terminal");
+        assertNull(approval);
+        assertEquals(0,proposed);
     }
 
     @Test void rejectsCodeInSpokenLessonRequests() {

@@ -6,6 +6,9 @@ import javafx.geometry.*;
 import javafx.scene.*;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import java.io.ByteArrayInputStream;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
 import javafx.stage.*;
@@ -45,7 +48,17 @@ public final class AssistantApp extends Application {
     private final Button pauseClass = button("Pausar", "soft", () -> controlClass(
             classPaused ? Command.Action.CLASS_RESUME : Command.Action.CLASS_PAUSE));
     private final Button repeatClass = button("Repetir", "soft", () -> controlClass(Command.Action.CLASS_REPEAT));
-    private final HBox classActions = new HBox(8,pauseClass,repeatClass);
+    private final MenuButton level = new MenuButton("Principiante");
+    private final Button inspect = button("Ver Blender", "chip", () -> {
+        if (this.session != null) reviewBlender(this.session::inspectBlender);
+    });
+    private final Button solo = button("Sin pistas", "chip", () -> controlClass(
+            classroom.demo() ? Command.Action.CLASS_PRACTICE : Command.Action.CLASS_SOLO));
+    private final HBox classActions = new HBox(6,pauseClass,repeatClass,inspect);
+    private final HBox classLevel = new HBox(8,level,solo);
+    private boolean reviewing;
+    private boolean privacyStop;
+    private Stage preview;
     private final Button nextPiece = button("Siguiente pieza", "primary", () -> teach(Command.Action.PLANE_NEXT));
     private final Button repeatPiece = button("Repetir", "soft", () -> teach(Command.Action.PLANE_REPEAT));
     private final HBox lessonActions = new HBox(8,nextPiece,repeatPiece);
@@ -201,7 +214,16 @@ public final class AssistantApp extends Application {
         local.setPrefWidth(135);
         accept.setPrefWidth(170);
         reject.setPrefWidth(135);
-        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,lessonActions,classActions,voiceActions);
+        level.getStyleClass().add("level");
+        level.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(level,Priority.ALWAYS);
+        for (var action : new Command.Action[]{Command.Action.CLASS_BEGINNER, Command.Action.CLASS_INTERMEDIATE,
+                Command.Action.CLASS_EXPERT}) {
+            var item = new MenuItem(levelName(action));
+            item.setOnAction(e -> controlClass(action));
+            level.getItems().add(item);
+        }
+        card.getChildren().addAll(header,bubble,shortcuts,composer,key,choice,lessonActions,classLevel,classActions,voiceActions);
         refresh();
     }
 
@@ -280,7 +302,7 @@ public final class AssistantApp extends Application {
     }
 
     private void request(Command command, Consumer<String> reply) {
-        if (busy || pending != null || consent || recording || preparing || ending || guide != null) {
+        if (busy || reviewing || pending != null || consent || recording || preparing || ending || guide != null) {
             if (reply != null) reply.accept("Ocupado. No se ejecutó la solicitud.");
             return;
         }
@@ -300,6 +322,104 @@ public final class AssistantApp extends Application {
         if (!muted && session == null) sound.speak("Revisá la acción y confirmá en pantalla.");
     }
 
+    private String levelName(Command.Action action) {
+        return switch (action) {
+            case CLASS_INTERMEDIATE -> "Intermedio";
+            case CLASS_EXPERT -> "Experto";
+            default -> "Principiante";
+        };
+    }
+
+    private void clearReview() {
+        reviewing = false;
+        if (preview != null) preview.close();
+        preview = null;
+    }
+
+    private void reviewBlender(Consumer<byte[]> reply) {
+        var call = session;
+        if (call == null || ending || reviewing || pending != null || busy || !classroom.active()) {
+            reply.accept(null);
+            return;
+        }
+        reviewing = true;
+        show("Revisando solo la ventana de Blender de la clase en tu equipo…");
+        var request = classroom.snapshot();
+        request.whenComplete((png, error) -> Platform.runLater(() -> {
+            if (call != session || !reviewing || ending) return;
+            if (error != null || !classroom.current(request)) {
+                classroom.discard(request);
+                reviewing = false;
+                if (error instanceof WindowCapture.PrivateFrame) {
+                    privacyStop = true;
+                    ending = true;
+                    classroom.interrupted();
+                    call.close();
+                    show("Posible dato sensible. Apagando el micrófono. No se compartió la imagen.");
+                    return;
+                }
+                reply.accept(null);
+                show("No pude verificar la ventana. No se envió la imagen. El micrófono sigue activo.");
+                return;
+            }
+            var image = new Image(new ByteArrayInputStream(png));
+            if (image.isError()) {
+                classroom.discard(request);
+                reviewing = false;
+                reply.accept(null);
+                show("No pude mostrar la vista. No la compartí.");
+                return;
+            }
+            var window = new Stage();
+            preview = window;
+            window.initOwner(stage);
+            window.setTitle("Monada · Solo esta imagen de Blender");
+            var view = new ImageView(image);
+            var bounds = Screen.getPrimary().getVisualBounds();
+            view.setPreserveRatio(true);
+            view.setFitWidth(Math.min(image.getWidth(), bounds.getWidth() * .78));
+            view.setFitHeight(Math.min(image.getHeight(), bounds.getHeight() * .72));
+            var notice = new Label("Revisá la imagen antes de enviarla a OpenAI. El filtro puede fallar. Micrófono activo.");
+            notice.setStyle("-fx-text-fill:white;");
+            notice.setWrapText(true);
+            var cancel = button("Cancelar", "soft", window::close);
+            var send = button("Enviar esta imagen", "primary", () -> {
+                if (!reviewing || session != call || ending || !classroom.current(request)) {
+                    window.close();
+                    return;
+                }
+                reviewing = false;
+                window.close();
+                reply.accept(png);
+                show("Compartiste una imagen de Blender. Pedime otra revisión cuando quieras.");
+            });
+            var row = new HBox(12,notice,cancel,send);
+            row.setAlignment(Pos.CENTER_RIGHT);
+            var pane = new VBox(12,view,row);
+            pane.setPadding(new Insets(14));
+            pane.setStyle("-fx-background-color:#142338;");
+            var scene = new Scene(pane);
+            scene.getStylesheets().add(getClass().getResource("/muna.css").toExternalForm());
+            scene.setOnKeyPressed(e -> { if (e.getCode() == KeyCode.ESCAPE) window.close(); });
+            window.setScene(scene);
+            var expiry = new PauseTransition(Duration.seconds(40));
+            expiry.setOnFinished(e -> window.close());
+            window.setOnHidden(e -> {
+                expiry.stop();
+                classroom.discard(request);
+                view.setImage(null);
+                preview = null;
+                if (reviewing && session == call && !ending) {
+                    reviewing = false;
+                    reply.accept(null);
+                    show("No se compartió la imagen.");
+                }
+            });
+            window.show();
+            expiry.play();
+        }));
+    }
+
     private String controlClass(Command.Action action) {
         var call = session;
         if (call == null || ending || planeMode) return "La clase no está disponible.";
@@ -308,7 +428,10 @@ public final class AssistantApp extends Application {
             if (pending == null && !busy) show(cue);
             call.classCue(cue);
         }));
-        if (action != Command.Action.CLASS_REPEAT) classPaused = action == Command.Action.CLASS_PAUSE;
+        if (action == Command.Action.CLASS_PAUSE) classPaused = true;
+        if (action == Command.Action.CLASS_RESUME || action == Command.Action.CLASS_WATCH
+                || action == Command.Action.CLASS_PRACTICE) classPaused = false;
+        level.setText(levelName(classroom.level()));
         pauseClass.setText(classPaused ? "Continuar" : "Pausar");
         show(result);
         return result;
@@ -400,6 +523,7 @@ public final class AssistantApp extends Application {
         sound.silence();
         if (session != null) {
             ending = true;
+            clearReview();
             classroom.disconnect();
             pending = null;
             callback = null;
@@ -426,7 +550,7 @@ public final class AssistantApp extends Application {
                 ? "Abrir o retomar el avión en Blender. GPT-Live 1.2 recibe tu voz y el paso de la lección. Sin captura de pantalla. Con costo, máx. 5 min."
                 : visualConsent
                 ? "Elegí una ventana. Al compartir, OpenAI recibe voz e imágenes. Tiene costo (máx. 5 min). El filtro puede fallar. Ocultá claves y accesos."
-                : "OpenAI recibe voz y resultados. Con costo, máx. 5 min. Si pedís la clase del avión por voz, Blender se abre y la demostración avanza sola.";
+                : "OpenAI recibe voz y resultados. Con costo, máx. 5 min. La clase abre Blender por voz. Solo envío imágenes de la clase si las aprobás.";
         show(details + (needsKey ? "\nLa clave se guardará sin cifrar en tu perfil local." : "\nUsá auriculares."));
         if (needsKey) key.requestFocus();
     }
@@ -482,19 +606,24 @@ public final class AssistantApp extends Application {
                     if (pending == null && !busy) message.setText((user ? "Vos · " : mascot.displayName + " · ") + caption);
                 });
             }
+            @Override public void reviewBlender(Consumer<byte[]> reply) {
+                update(() -> AssistantApp.this.reviewBlender(reply));
+            }
             @Override public void propose(Command command, Consumer<String> result) {
                 update(() -> request(command,result));
             }
             @Override public void ended(String status) {
                 update(() -> {
                     timer.stop();
+                    clearReview();
                     String recovery = ending ? "" : classroom.interrupted();
                     session = null;
                     ending = false;
                     pending = null;
                     callback = null;
                     caption = "";
-                    show(status + recovery);
+                    show((privacyStop ? "Posible dato sensible. Imagen bloqueada y micrófono apagado." : status) + recovery);
+                    privacyStop = false;
                 });
             }
         }, Sound::pipe, planeMode);
@@ -542,6 +671,10 @@ public final class AssistantApp extends Application {
         visible(voiceActions,guide == null);
         visible(lessonActions,planeMode && online && since > 0 && !choosing && !ending);
         visible(classActions,online && !planeMode && !choosing && !ending && classroom.active());
+        visible(classLevel,classActions.isVisible());
+        solo.setText(classroom.demo() ? "Practicar" : "Sin pistas");
+        classActions.setDisable(reviewing);
+        classLevel.setDisable(reviewing);
         lessonActions.setDisable(busy);
         picker.setDisable(!idle);
         visible(shortcuts,idle);
@@ -573,6 +706,7 @@ public final class AssistantApp extends Application {
     }
 
     @Override public void stop() {
+        clearReview();
         classroom.close();
         key.clear();
         if (guide != null) guide.stopGuide();

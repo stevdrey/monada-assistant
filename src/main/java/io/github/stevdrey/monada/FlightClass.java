@@ -14,30 +14,89 @@ final class FlightClass implements AutoCloseable {
     private boolean watching;
     private long interruption;
     private Consumer<String> narration;
+    private CompletableFuture<byte[]> pending;
+    private String frameId;
+    private Command.Action level = Command.Action.CLASS_BEGINNER;
+
+    synchronized Command.Action level() { return level; }
+
+    synchronized CompletableFuture<byte[]> snapshot() {
+        if (!active() || pending != null && !pending.isDone())
+            return CompletableFuture.failedFuture(new IOException("No active class"));
+        frameId = UUID.randomUUID().toString();
+        pending = new CompletableFuture<byte[]>().orTimeout(12, TimeUnit.SECONDS);
+        try { write("VIEW " + frameId); }
+        catch (IOException failure) { pending.completeExceptionally(failure); }
+        return pending;
+    }
+
+    synchronized boolean current(CompletableFuture<byte[]> request) {
+        return active() && pending == request && request.isDone() && !request.isCompletedExceptionally();
+    }
+
+    synchronized void discard(CompletableFuture<byte[]> request) {
+        if (pending == request) invalidatePreview();
+    }
+
+    private void invalidatePreview() {
+        frameId = null;
+        if (pending != null) pending.cancel(false);
+        pending = null;
+    }
+
+    private void frame(String event) {
+        if (pending == null || pending.isDone() || !event.startsWith("FRAME " + frameId + " ")) return;
+        var reply = pending;
+        frameId = null;
+        Thread.startVirtualThread(() -> {
+            try {
+                String[] fields = event.split(" ", 4);
+                byte[] png = Base64.getDecoder().decode(fields[3]);
+                reply.complete(WindowCapture.inspectBlender(png, Integer.parseInt(fields[2])));
+            } catch (IOException | RuntimeException failure) {
+                reply.completeExceptionally(failure);
+            }
+        });
+    }
+
+    synchronized boolean demo() { return watching; }
 
     synchronized boolean active() { return child != null && child.isAlive() && narration != null; }
 
     synchronized String control(Command.Action action, Consumer<String> listener) {
         try {
+            boolean practice = action == Command.Action.CLASS_PRACTICE;
+            if (practice && watching) close();
             if (child == null || !child.isAlive()) {
-                if (action != Command.Action.CLASS_WATCH)
+                if (!practice && action != Command.Action.CLASS_WATCH)
                     return "Pedí la clase del avión en Blender para empezar.";
-                launch(true);
+                launch(!practice);
                 narration = listener;
+                if (practice) return "Abriendo la práctica guiada con un avión de referencia.";
                 return "Abriendo la demostración de Blender. Observá el puntero. La práctica viene después.";
             }
             String command = switch (action) {
-                case CLASS_WATCH, CLASS_RESUME -> "RESUME";
+                case CLASS_BEGINNER, CLASS_INTERMEDIATE, CLASS_EXPERT -> action.name().substring(6);
+                case CLASS_SOLO -> "SOLO";
+                case CLASS_WATCH, CLASS_RESUME, CLASS_PRACTICE -> "RESUME";
                 case CLASS_PAUSE -> "PAUSE";
                 case CLASS_REPEAT -> "REPEAT";
                 default -> throw new IllegalArgumentException();
             };
+            if (watching && action == Command.Action.CLASS_SOLO)
+                return "Esperá la ventana de práctica para iniciar el intento libre.";
             boolean detached = narration == null;
             narration = listener;
             write(command);
             if (command.equals("RESUME") && (detached || !watching && action == Command.Action.CLASS_WATCH))
                 write("REPEAT");
+            if (command.equals("BEGINNER") || command.equals("INTERMEDIATE") || command.equals("EXPERT"))
+                level = action;
             return switch (command) {
+                case "BEGINNER" -> "Principiante. Una indicación por vez.";
+                case "INTERMEDIATE" -> "Intermedio. Menús y atajos.";
+                case "EXPERT" -> "Experto. Ayuda solo cuando la pidas.";
+                case "SOLO" -> "Intento libre. Creá una escena vacía con el icono de dos hojas y New.";
                 case "PAUSE" -> "Clase en pausa.";
                 case "REPEAT" -> "Repitiendo la explicación del paso actual.";
                 default -> watching ? "Continúa la demostración." : "Continúa tu práctica en Blender.";
@@ -67,18 +126,25 @@ final class FlightClass implements AutoCloseable {
         var builder = Sound.process(args.toArray(String[]::new));
         builder.environment().put("ALSOFT_DRIVERS", "null");
         var source = builder.start();
+        invalidatePreview();
         watching = demo;
         child = source;
+        write(level.name().substring(6));
         Thread.startVirtualThread(() -> read(source));
     }
 
     private void read(Process source) {
         try (var lines = source.inputReader(StandardCharsets.UTF_8)) {
             for (String line; (line = lines.readLine()) != null; ) {
-                if (!line.startsWith(PREFIX) || line.length() > 600) continue;
+                if (!line.startsWith(PREFIX) || line.length() > 12_000_000) continue;
                 synchronized (this) {
                     if (source != child) return;
                     String event = line.substring(PREFIX.length());
+                    if (event.startsWith("FRAME ")) {
+                        frame(event);
+                        continue;
+                    }
+                    if (event.length() > 600) continue;
                     if (event.equals("PRACTICE") && watching && narration != null) {
                         launch(false);
                         return;
@@ -102,14 +168,15 @@ final class FlightClass implements AutoCloseable {
 
     synchronized String interrupted() {
         if (!active()) return "";
+        invalidatePreview();
         narration = null;
+        if (!watching) return " Las pistas locales siguen disponibles. Para retomar la voz, reconectá y pedí continuar.";
         try {
             write("PAUSE");
         } catch (IOException failure) {
             close();
             return "";
         }
-        if (!watching) return " Práctica en pausa. Reconectá y decí «Continuá la clase del avión».";
         long id = ++interruption;
         var demo = child;
         CompletableFuture.delayedExecutor(2, TimeUnit.MINUTES).execute(() -> {
@@ -121,14 +188,13 @@ final class FlightClass implements AutoCloseable {
     }
 
     synchronized void disconnect() {
+        invalidatePreview();
         narration = null;
         if (watching) close();
-        else if (child != null) {
-            try { write("PAUSE"); } catch (IOException ignored) { close(); }
-        }
     }
 
     @Override public synchronized void close() {
+        invalidatePreview();
         narration = null;
         if (child == null) return;
         try { child.getOutputStream().close(); } catch (IOException ignored) { }

@@ -11,10 +11,11 @@ record Command(Action action, String value) {
         ANSWER, DISK, MEMORY, SYSTEM, CALCULATOR, EDITOR, NOTE, FILES,
         SEARCH, GITHUB, DOWN, UP, BACK, READ_TITLE,
         LESSON, CHECK, DEMONSTRATE, PLANE_START, PLANE_NEXT, PLANE_REPEAT,
-        CLASS_WATCH, CLASS_PAUSE, CLASS_RESUME, CLASS_REPEAT;
+        CLASS_WATCH, CLASS_PRACTICE, CLASS_PAUSE, CLASS_RESUME, CLASS_REPEAT, CLASS_VIEW,
+        CLASS_BEGINNER, CLASS_INTERMEDIATE, CLASS_EXPERT, CLASS_SOLO;
 
         boolean classroom() {
-            return this == CLASS_WATCH || this == CLASS_PAUSE || this == CLASS_RESUME || this == CLASS_REPEAT;
+            return name().startsWith("CLASS_") && this != CLASS_VIEW;
         }
 
         boolean airplane() {
@@ -108,8 +109,14 @@ record Command(Action action, String value) {
             case PLANE_NEXT -> "Añadir la siguiente pieza del avión en la ventana de práctica de Blender.";
             case PLANE_REPEAT -> "Volver a señalar la pieza actual del avión en Blender, sin añadir objetos.";
             case CLASS_WATCH -> "Ver la demostración del avión y luego practicar en Blender.";
+            case CLASS_PRACTICE -> "Abrir la práctica guiada del avión.";
             case CLASS_PAUSE -> "Pausar la clase de Blender.";
             case CLASS_RESUME -> "Continuar la clase de Blender.";
+            case CLASS_VIEW -> "Revisar una imagen de la ventana de Blender de la clase.";
+            case CLASS_BEGINNER -> "Activar las indicaciones paso a paso.";
+            case CLASS_INTERMEDIATE -> "Mostrar los atajos y la ruta del menú.";
+            case CLASS_EXPERT -> "Quitar las indicaciones automáticas.";
+            case CLASS_SOLO -> "Practicar sin pistas en una escena nueva.";
             case CLASS_REPEAT -> "Repetir la explicación actual.";
             case CHECK -> "Revisar los campos de la práctica local";
             case DEMONSTRATE -> "Rellenar los campos de la práctica con Ana, 4 almuerzos y las 12:30. Se reemplazarán tus respuestas.";

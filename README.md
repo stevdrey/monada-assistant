@@ -42,20 +42,40 @@ The demonstration builds seven simple parts from cubes and UV spheres. It checks
 
 ![The completed seven-part demonstration plane](docs/blender-demo.png)
 
-### Practice in a new scene
+### Guided practice in a new scene
+
+To skip the demonstration, say “Quiero practicar directamente el avión en Blender” or press **Practicar** while watching. Change the level from Monada's menu or ask for it by voice.
+
+| Level | What you see and hear during practice |
+| --- | --- |
+| **Principiante** | Follow the arrow to the scene button. Look for the ring around **Add**, the numbered labels beside **Mesh** and the shape, then the individual keys for each transform. The tutor explains one transform at a time. |
+| **Intermedio** | Follow a shorter menu path and the shortcut display. The tutor introduces each part and leaves the individual transforms to you. |
+| **Experto** | Automatic visual and spoken hints are hidden. Ask for an explanation or request a window review when you need one. |
+
+![Guided practice with a ring around Add and numbered hints beside Mesh and UV Sphere](docs/blender-guided.png)
+
+The markers are drawn inside Blender. They do not move your pointer or perform clicks. They target the English factory **Layout** workspace. Open **Add** in the viewport header to align the menu labels. **Shift A** opens the menu at your pointer instead, so follow the names in the lower panel when using the keyboard.
 
 Blender's [event simulation mode](https://github.com/blender/blender/blob/main/source/blender/windowmanager/intern/wm_event_system.cc) suppresses normal input. Monada closes only the demonstration process and opens a regular, interactive Blender instance with the same reference model. Your existing Blender projects are separate.
 
 1. In the top-right corner beside **Monada · Referencia**, click the two-page scene icon and choose **New** for an empty scene. Keep the reference scene in this project. **File → New** would replace the project and end the practice helper.
 2. Put the pointer in the 3D viewport. In **Object Mode**, use **Shift A → Mesh → UV Sphere**. Enter **S X 0.55** and press **Enter**, then **S Y 2.8**, then **S Z 0.55**, confirming each command. The panel checks the active primitive and shows the next shortcut.
 3. Build the canopy, wings, horizontal tail, fin, propeller and hub in order. Monada checks the primitive's mesh counts and local transform against the recipe. It does not create or modify objects in your practice scene. Use the default primitive settings and keep the 3D cursor at the origin.
-4. Save both scenes with **File → Save As**. Calls end after five minutes. If you run out of time during practice, leave Blender and Monada open, reconnect and ask to continue the airplane class. Selecting **Finalizar sesión** during the demonstration closes the simulated window.
+4. Save both scenes with **File → Save As**. After completing the seven parts, choose the two-page icon and **New** again. The third attempt starts without hints in this empty scene. To practice independently earlier, use **Sin pistas** and create an empty scene yourself.
+
+Calls end after five minutes. The local practice overlay can continue while Monada stays open. If you run out of time during practice, leave Blender and Monada open, reconnect and ask to continue the airplane class. Selecting **Finalizar sesión** during the demonstration closes the simulated window.
 
 If a call drops, Monada pauses the demonstration for up to two minutes. Reconnect and say “Continuá la clase del avión” to hear the current step again. The editable practice window stays open even if Monada exits. Save your work in Blender.
 
 ![The student working on the first sphere with a keyboard hint](docs/blender-practice.png)
 
-The class targets `/usr/bin/blender` 5.3.1 on Fedora, the English factory layout and a 1220 × 800 window. Different menu layouts or display scales can interrupt the demonstration. A private pipe carries fixed commands and lesson cues. This workflow shares voice and lesson progress with OpenAI, without sending screenshots, arbitrary code or project data. The visual guide remains separate.
+### Ask the voice tutor to look at Blender
+
+1. During a connected class, leave the relevant menu, error or workspace visible. Say “Mirá mi Blender, ¿dónde se eligen los nodos?” or “Mirá mi pantalla y ayudame a volver a Layout.” The **Ver Blender** button also requests a review.
+2. Monada automatically targets the window it opened for the current class. Blender takes one in-memory screenshot. The helper removes the top decoration strip and the bottom timeline when recognized, checks the remaining image with local OCR and rejects uncertain or sensitive frames. A possible credential stops the call. An inconclusive check blocks the image. The microphone stays on during a preview. This check can miss sensitive content. Review the preview carefully.
+3. Choose **Enviar esta imagen** to send exactly the previewed frame through [Live Responses delegation](https://developers.openai.com/api/reference/resources/live/primary-websocket). **Cancelar**, closing the preview or waiting 40 seconds discards the request. No other window is selected automatically. The assistant can explain the image and suggest the next step. Ask again after changing the view.
+
+An approved image may remain in the conversation. This workflow sends no continuous video. Monada checks lesson progress locally and sends fixed spoken cues. For a Blender window you opened yourself or for continuous video, end the voice call and use the separate [visual guide](#visual-guide) with the GNOME window picker. The class targets `/usr/bin/blender` 5.3.1 on Fedora, the English factory layout and a 1220 × 800 window. Different menu layouts or display scales can interrupt the demonstration or misalign markers. A class review also requires the system Python, Pillow and Tesseract dependencies listed below.
 
 ### Optional six-step model
 
@@ -99,7 +119,7 @@ The exercise runs in memory. It has no server and cannot submit orders. Monada u
 - The capture pipeline keeps the latest frame, including the final update in a rapid burst. The consumer controls the sampling rate. A four-second gap in checked images ends the guide. During a call, repeated images cannot extend the separate eight-second inactivity deadline. [PipeWire can resend the last buffer with an updated timestamp](https://github.com/PipeWire/pipewire/blob/master/src/gst/gstpipewiresrc.c), so the guide compares image bytes. Even a small animation can count as a change. A changing image is no guarantee that every region is up to date.
 - A detected risk, unreadable image, low OCR confidence, missing dependency or capture failure stops the guide. Stopping discards queued images and shuts down both video and microphone. There is no automatic resume or option to forward a rejected image.
 - **This is a heuristic filter.** Unlabeled secrets, small print, nontext content and unsupported accessibility controls may escape detection. Ordinary windows can trigger false alarms. Speech is not screened. The helper needs to see pixels locally to classify them. Monada does not write frames, recognized text or recordings to disk. Stopping cannot retract images already sent. [Earlier frames can remain in the Live conversation](https://developers.openai.com/api/docs/guides/voice-webrtc#share-video).
-- Java sends the SDP offer to [OpenAI's Live sessions endpoint](https://developers.openai.com/api/reference/resources/live/methods/create/). An isolated Chrome instance handles WebRTC audio and H.264 video. The key stays in Java. The visual guide has no desktop tools. It gives spoken instructions and treats window content as untrusted. The separate voice-only workflow retains its approved tools.
+- Java sends the SDP offer to [OpenAI's Live sessions endpoint](https://developers.openai.com/api/reference/resources/live/methods/create/). An isolated Chrome instance handles WebRTC audio and H.264 video. The key stays in Java. The visual guide has no desktop tools. It gives spoken instructions and treats window content as untrusted. The regular voice call retains its approved tools and optional single-image Blender review.
 
 Visual sharing targets Fedora GNOME on Wayland with the GNOME desktop portal, Chrome Stable, PipeWire, GStreamer, Python 3, PyGObject, libportal, AT-SPI, Pillow and Tesseract. The Fedora packages for the helper include `python3-gobject-base`, `python3-pillow`, `libportal`, `at-spi2-core`, `gstreamer1-plugins-base`, `pipewire-gstreamer`, `tesseract-libs` and `tesseract-langpack-eng`. The helper also uses `spa.traineddata` when installed under `/usr/share/tesseract/tessdata`.
 
@@ -160,7 +180,7 @@ The examples below use Spanish because the app currently recognizes Spanish comm
 - JavaFX displays the companion and action previews. Typed commands, local speech and Live proposals share one allowlist. Free text is limited to note content and search terms. Arbitrary shell execution is unavailable.
 - The [primary Live WebSocket](https://developers.openai.com/api/reference/resources/live/primary-websocket) carries mono PCM16 at 24 kHz. Recording begins after `session.started`. The client requests `session.close`, waits up to five seconds for confirmation and never reconnects automatically.
 - [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation) exposes one structured function, `desktop_action`. The client validates completed calls, deduplicates them and returns each result by `call_id`. Transcripts are for display only.
-- Only the visual guide requests window capture. The voice-only and local workflows can check the three practice fields. They do not learn procedures or operate arbitrary applications. An approved action that has already started may finish after the call ends.
+- Only the visual guide requests a desktop portal stream. The airplane class can share individually reviewed images from its own Blender window. The regular voice and local workflows can check the three practice fields. They do not learn procedures or operate arbitrary applications. An approved action that has already started may finish after the call ends.
 - Monada does not save audio or conversation history to disk. External applications and service providers have their own retention policies.
 
 ## Verification
@@ -173,7 +193,7 @@ The examples below use Spanish because the app currently recognizes Spanish comm
 
 The default suite uses headless JavaFX, simulated Live events and synthetic audio over local pipes. UI tests use temporary directories, fictional credentials and a simulated connection to verify key lookup and persistence across restarts. Integration tests require the downloaded model, Chrome, eSpeak NG and FFmpeg. They exercise the form in headless Chrome and run real diagnostic commands. The GTK option briefly displays the panel on the desktop. Automated tests use neither a real microphone nor a paid API session.
 
-When Blender is installed, the integration suite builds all six steps in a disposable background instance. It verifies repetition, the Edit Mode guard, closed mesh volumes, absence of materials and the saved reference model. A separate background test creates a new student scene, walks through the seven-part recipe and checks that progress only advances after the required transforms. The native menu demonstration requires a desktop session.
+When Blender is installed, the integration suite builds all six steps in a disposable background instance. It verifies repetition, the Edit Mode guard, closed mesh volumes, absence of materials and the saved reference model. A separate background test creates a new student scene, walks through the seven-part recipe and checks the hint levels, each transform, and the transition to an independent third attempt. The native menu demonstration requires a desktop session.
 
 Visual integration tests require the helper dependencies and `fc-match`. They use generated images, a synthetic GStreamer source, simulated accessibility events and two local WebRTC peers with simulated audio. The tests do not grant access to a real window. To run just the local privacy tests, use `/usr/bin/python3 -I -B src/test/python/test_screen_guard.py`.
 

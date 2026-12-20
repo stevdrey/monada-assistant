@@ -9,6 +9,18 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static io.github.stevdrey.monada.Command.Action.*;
 
 class BlenderLessonTest {
+    @Test void viewAndLevelSelectionNeverLaunchBlender() {
+        try (var room = new FlightClass()) {
+            assertFalse(room.active());
+            assertTrue(room.snapshot().isCompletedExceptionally());
+            for (var action : new Command.Action[]{
+                    CLASS_BEGINNER,CLASS_INTERMEDIATE,CLASS_EXPERT,CLASS_SOLO}) {
+                assertTrue(room.control(action, cue -> fail()).contains("Pedí"));
+                assertFalse(room.active());
+            }
+        }
+    }
+
     @Test void noImplicitLaunchOrUnrelatedActions() throws Exception {
         try (var lesson = new BlenderLesson()) {
             assertTrue(lesson.run(PLANE_NEXT).contains("Primero"));

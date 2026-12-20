@@ -1,5 +1,6 @@
 """Exercise the student phase in a disposable Blender background process."""
 import runpy
+from unittest.mock import patch
 import bpy
 
 assert bpy.app.background and not bpy.data.filepath
@@ -15,6 +16,16 @@ bpy.ops.scene.new(type="NEW")
 room.practice()
 assert room.student == bpy.context.scene
 assert len(room.student.objects) == 0
+assert room.guided() and room.adding
+assert room.keys == ("Shift", "+", "A")
+room.set_level("INTERMEDIATE")
+room.practice()
+assert not room.guided() and room.keys
+room.set_level("EXPERT")
+with patch.dict(room.practice.__globals__, signal=lambda _: 1/0):
+    room.practice()
+    assert not room.guided()
+room.set_level("BEGINNER")
 
 for i, part in enumerate(parts):
     room.practice()
@@ -30,6 +41,8 @@ for i, part in enumerate(parts):
     assert part.keys[0] in room.cue
     assert tuple(obj.scale) == (1,1,1)
     for key in part.keys:
+        assert room.keys == (*key.split(), "Enter")
+        assert "Enter" in room.last_voice
         prop, axis, _ = lesson["target"](key)
         getattr(obj, prop)[axis] = lesson["values"](part)[prop][axis]
         room.practice()
@@ -38,5 +51,13 @@ for i, part in enumerate(parts):
     assert len(room.original.objects) == 7
 
 assert room.done and "Save As" in room.cue
+student = room.student
+bpy.ops.scene.new(type="NEW")
+room.practice()
+assert room.solo and not room.guided() and not room.last_voice
+assert len(bpy.context.scene.objects) == 0 and len(student.objects) == 7
+room.set_level("BEGINNER")
+room.practice()
+assert room.guided() and room.index == 0 and room.student != student
 room.finish()
 print("Flight class practice verified")

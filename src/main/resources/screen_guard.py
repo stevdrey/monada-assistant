@@ -263,9 +263,29 @@ class WindowGuard:
             self.ocr.close()
 
 
+def blender_frame(stream, bottom):
+    # Blender supplies a single PNG of its own window, never a desktop or portal stream.
+    with Image.open(stream, formats=("PNG",)) as image:
+        if not (0 < image.width * image.height <= 16_000_000 and 0 <= bottom < image.height - 25):
+            return UNCERTAIN, None
+        # Exclude window decorations, timeline and status bar. Enlarge small UI labels
+        # before OCR. The preview and submission use exactly the inspected pixels.
+        view = image.crop((0, 25, image.width, image.height - bottom)).convert("RGB")
+        if view.width >= 900 and view.height >= 500:
+            view = ImageOps.contain(view, (1600, 1000), method=Image.Resampling.LANCZOS)
+        ocr = LocalOcr()
+        try:
+            return inspect_image(view, ocr)
+        finally:
+            ocr.close()
+
+
 if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     try:
+        if sys.argv[1:2] == ["--blender"]:
+            send(*blender_frame(sys.stdin.buffer, int(sys.argv[2])))
+            sys.exit(0)
         import gi
         for name, version in (("Xdp","1.0"), ("Gst","1.0"), ("GstVideo","1.0"), ("Atspi","2.0")):
             gi.require_version(name, version)

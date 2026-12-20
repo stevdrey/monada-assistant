@@ -122,6 +122,22 @@ class VisualGuideTest implements VisualGuide.Events {
     }
 
     @Test @EnabledIfSystemProperty(named="integration",matches="true")
+    void classReviewRejectsFictionalPasswordsAndChecksRealMenuPixels() throws Exception {
+        var fixture = new java.awt.image.BufferedImage(780,160,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var pen = fixture.createGraphics();
+        pen.setColor(java.awt.Color.WHITE);
+        pen.setFont(new java.awt.Font("SansSerif",java.awt.Font.PLAIN,42));
+        pen.drawString("Password",24,90);
+        pen.dispose();
+        var bytes = new ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(fixture,"png",bytes);
+        assertThrows(WindowCapture.PrivateFrame.class, () -> WindowCapture.inspectBlender(bytes.toByteArray(),0));
+        var menu = java.nio.file.Files.readAllBytes(java.nio.file.Path.of("docs/blender-menu.png"));
+        byte[] checked = WindowCapture.inspectBlender(menu, 74);
+        assertNotNull(javax.imageio.ImageIO.read(new ByteArrayInputStream(checked)));
+    }
+
+    @Test @EnabledIfSystemProperty(named="integration",matches="true")
     void nativeRouterWithSyntheticImages() throws Exception {
         var test = Sound.process("/usr/bin/python3","-I","-B","src/test/python/test_screen_guard.py")
                 .redirectErrorStream(true).start();

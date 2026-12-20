@@ -1,4 +1,5 @@
 """A private Blender demonstration followed by a separate student-controlled scene."""
+import base64
 import math
 import os
 import sys
@@ -107,6 +108,36 @@ def label(x, y, text, size, color):
     blf.draw(0, text)
 
 
+MINT = (.39, .97, .79)
+GOLD = (1, .71, .35)
+INK = (.045, .10, .16)
+
+
+def box(x, y, w, h, color):
+    polygon([(x,y),(x+w,y),(x+w,y+h),(x,y),(x+w,y+h),(x,y+h)], (*color, 1))
+
+
+def ring(x, y, rx, ry, color):
+    # Draw a band of triangles instead of relying on platform-specific line widths.
+    points = []
+    for i in range(48):
+        a, b = (math.tau*j/48 for j in (i, i+1))
+        def point(angle, inset):
+            return x+(rx-inset)*math.cos(angle), y+(ry-inset)*math.sin(angle)
+        points.extend((point(a,0),point(a,2.5),point(b,0),point(b,0),point(a,2.5),point(b,2.5)))
+    polygon(points, (*color, 1))
+
+
+def keycaps(keys):
+    x = 34
+    for i, text in enumerate(keys):
+        blf.size(0, 17)
+        width = max(36, blf.dimensions(0, text)[0]+22)
+        box(x, 69, width, 29, MINT if i == 0 else GOLD if text == "Enter" else (.87,.92,.99))
+        label(x + 11, 77, text, 17, INK)
+        x += width + 10
+
+
 class Classroom:
     def __init__(self, demo):
         self.demo = demo
@@ -116,6 +147,10 @@ class Classroom:
         self.view = next(r for r in self.area.regions if r.type == "WINDOW")
         self.header = next(r for r in self.area.regions if r.type == "HEADER")
         self.student = None
+        self.level = "BEGINNER"
+        self.solo = False
+        self.keys = ()
+        self.adding = False
         self.index = 0
         self.pointer = None
         self.paused = False
@@ -135,6 +170,65 @@ class Classroom:
         self.frame()
         self.handler = bpy.types.SpaceView3D.draw_handler_add(self.draw, (), "WINDOW", "POST_PIXEL")
 
+        self.headers = []
+        if not demo:
+            for space in (bpy.types.SpaceView3D, bpy.types.SpaceOutliner):
+                self.headers.append((space, space.draw_handler_add(self.header_hint, (), "HEADER", "POST_PIXEL")))
+
+    def snapshot(self, nonce):
+        # The operation targets the lesson window even when another window has focus.
+        # memfd never creates a persistent image file or a path in a shared directory.
+        try:
+            if self.win not in list(bpy.context.window_manager.windows):
+                raise RuntimeError()
+            bottom = max((a.y + a.height for a in self.win.screen.areas
+                          if a.type == "DOPESHEET_EDITOR" and a.ui_type == "TIMELINE"
+                          and a.y < 80 and a.height < self.win.height*.25), default=0)
+            with os.fdopen(os.memfd_create("monada.png"), "rb") as stream:
+                with bpy.context.temp_override(window=self.win):
+                    status = bpy.ops.screen.screenshot(filepath=f"/proc/self/fd/{stream.fileno()}")
+                stream.seek(0)
+                raw = stream.read(8_000_001)
+                if "FINISHED" not in status or len(raw) > 8_000_000 or not raw.startswith(b"\x89PNG"):
+                    raise RuntimeError()
+            signal(f"FRAME {nonce} {bottom} " + base64.b64encode(raw).decode("ascii"))
+        except Exception:
+            signal(f"FRAME {nonce} ERROR")
+
+    def guided(self):
+        return not self.demo and not self.solo and self.level == "BEGINNER" and not self.paused
+
+    def header_hint(self):
+        c = bpy.context
+        if c.window != self.win or not self.guided():
+            return
+        r = c.region
+        u = r.height / 26
+        if c.area.type == "OUTLINER" and self.student is None and self.win.scene == self.original:
+            # The native scene control sits immediately above this header.
+            x = self.win.width - r.x - 191*u
+            if 0 < x < r.width:
+                box(x-12,0,24,r.height,INK)
+                label(x-8,4,"↑",21,GOLD)
+        elif c.area == self.area and self.adding and r.width > 630*u:
+            ring(268*u, r.height/2, 23*u, 12*u, MINT)
+
+    def menu_hints(self):
+        # Label the edges of the native popups without capturing mouse input.
+        u = self.header.height/26
+        top = self.header.y + self.header.height/2 - self.view.y
+        if not self.adding or self.view.width < 770*u or top < self.view.height - self.header.height:
+            return
+        part = PARTS[self.index]
+        y = top - 23*u
+        box(120*u,y-13,121*u,26,INK)
+        label(131*u,y-5,"2   Mesh    →",14,MINT)
+        ring(241*u,y,7,7,MINT)
+        y = top - (42 if part.shape == CUBE else 102)*u
+        box(605*u,y-13,155*u,26,INK)
+        ring(600*u,y,7,7,GOLD)
+        label(614*u,y-5,"←   3   " + part.shape,14,GOLD)
+
     def frame(self):
         space = self.area.spaces.active
         space.overlay.show_floor = False
@@ -150,9 +244,9 @@ class Classroom:
     def draw(self):
         if bpy.context.window != self.win or bpy.context.area != self.area:
             return
-        if not self.demo and self.win.scene not in (self.original, self.student):
+        if self.solo or self.level == "EXPERT" or not self.demo and self.win.scene not in (self.original, self.student) and self.done:
             return
-        mode = "OBSERVÁ" if self.demo else "TU TURNO"
+        mode = "OBSERVÁ" if self.demo else "TU TURNO" if self.level == "BEGINNER" else "ATAJOS"
         title = PARTS[self.index].name if self.index < len(PARTS) else "Avión listo"
         if self.paused:
             mode = "EN PAUSA"
@@ -164,9 +258,14 @@ class Classroom:
         try:
             polygon([(18,28),(width,28),(width,139),(18,28),(width,139),(18,139)],(.015,.033,.067,.96))
             label(34,110,f"MONADA    /    {mode}    {count} de {len(PARTS)}     ·     {title}",15,(.44,.92,.82))
-            label(34,77,self.cue,19,(1,.98,.94))
+            if self.guided():
+                self.menu_hints()
+            if self.keys and not self.paused:
+                keycaps(self.keys)
+            else:
+                label(34,77,self.cue,19,(1,.98,.94))
             label(34,48,self.detail,14,(.92,.76,.55))
-            if self.pointer:
+            if self.demo and self.pointer:
                 x,y,click = self.pointer
                 x -= self.view.x
                 y = min(self.view.height - 3,y-self.view.y)
@@ -183,7 +282,8 @@ class Classroom:
 
     def say(self, text):
         self.last_voice = text
-        signal("SAY " + text)
+        if not self.solo and self.level != "EXPERT":
+            signal("SAY " + text)
 
     def event(self, kind, x, y, text=""):
         for value in ("PRESS","RELEASE"):
@@ -258,48 +358,89 @@ class Classroom:
         yield 4
         signal("PRACTICE")
 
+    def guide(self, cue, detail, voice, keys=()):
+        self.cue, self.detail, self.keys = cue, detail, keys
+        if self.level == "EXPERT":
+            self.last_voice = voice
+        elif voice and voice != self.last_voice:
+            if self.level == "BEGINNER" or self.adding or self.student is None or self.done:
+                self.say(voice)
+            else:
+                self.last_voice = voice
+
     def practice(self):
-        if self.done:
-            return
         current = self.win.scene
+        self.adding = False
+        if self.solo:
+            return
+        if self.done:
+            if current != self.student and current != self.original and not current.objects:
+                self.solo = True
+                self.last_voice = ""
+            return
         if self.student is None:
             if current == self.original:
-                self.cue = "Nueva escena   ›   New"
-                self.detail = "Arriba a la derecha  ·  icono de dos hojas junto al nombre de la escena"
-                if not self.last_voice:
-                    self.say("Tu turno. Conservá este avión como referencia. Arriba a la derecha, junto al nombre de la escena, pulsá el icono de dos hojas y elegí New para una escena vacía. No uses File New.")
+                self.guide("Nueva escena   ›   New", "Seguí la flecha arriba a la derecha   ·   Conservá la referencia",
+                           "Tu turno. Pulsá las dos hojas junto a Monada Referencia arriba a la derecha. Elegí New para una escena vacía. Evitá File New.")
                 return
             if len(current.objects):
-                if self.last_voice != "Elegí New para una escena vacía, sin copiar objetos.":
-                    self.say("Elegí New para una escena vacía, sin copiar objetos.")
+                self.guide("Se necesita una escena vacía", "Dos hojas   ›   New", "Elegí New para una escena vacía, sin copiar objetos.")
                 return
             self.student = current
             self.last_voice = ""
-        if current != self.student or bpy.context.mode != "OBJECT":
+        if current != self.student:
+            self.guide("Volvé a la escena de práctica", "Selector de escenas   ·   arriba a la derecha",
+                       "Elegí tu escena de práctica en el selector de escenas de arriba a la derecha.")
+            return
+        if bpy.context.mode != "OBJECT":
+            self.guide("Volvé a Object Mode", "Selector de modo   ·   arriba a la izquierda",
+                       "En la esquina superior izquierda de la vista tres D, elegí Object Mode para seguir.")
             return
         if any(op.bl_idname.startswith("TRANSFORM_OT_") for op in self.win.modal_operators):
             return
         part = PARTS[self.index]
-        self.detail = "Shift A   ›   Mesh   ›   " + part.shape + "    ·    Enter después de cada atajo"
-        if not self.last_voice:
-            self.say(f"Ahora hacé vos {part.name}. Shift A, Mesh, {part.shape}. {part.purpose} "
-                     f"Usá {', '.join(part.keys)}, con Enter después de cada atajo. Esperá a que se complete.")
         obj = bpy.context.view_layer.objects.active
         if not same_shape(obj,part) or obj.as_pointer() in self.used:
-            self.cue = "Add  ›  Mesh  ›  " + part.shape
+            self.adding = True
+            route = "Add  ›  Mesh  ›  " + part.shape
+            voice = (f"{part.name}. Hacé clic en Add, pasá por Mesh y elegí {part.shape}. {part.purpose}"
+                     if self.level == "BEGINNER" else f"{part.name}. Shift A, Mesh, {part.shape}.")
+            self.guide(route, "1   Add     ›     2   Mesh     ›     3   " + part.shape + "     ·     o usá el atajo en la vista 3D",
+                       voice, ("Shift", "+", "A"))
             return
         missing = remaining(obj,part)
         if missing:
-            self.cue = missing
+            key = missing.split("   ")[0]
+            if key.startswith("Alt"):
+                self.guide(missing, "Reiniciá la transformación y seguí los atajos de nuevo.",
+                           f"{part.name}. El valor no coincide. Pulsá {key} y repetí los ajustes de ese tipo.",
+                           ("Alt", "+", key[-1]))
+                return
+            verb, axis, number = key.split()
+            action = {"S":"Escalar", "G":"Mover", "R":"Girar"}[verb]
+            i = part.keys.index(key)+1
+            self.guide(missing, f"{i}/{len(part.keys)}    {action} en {axis}    ·    Una tecla a la vez, confirmá con Enter",
+                       f"{part.name}. {action} en {axis}. Pulsá {verb}, después {axis}, escribí {number} y presioná Enter.",
+                       (verb,axis,number,"Enter"))
             return
         self.used.add(obj.as_pointer())
         self.index += 1
         self.last_voice = ""
+        self.keys = ()
         if self.index == len(PARTS):
             self.done = True
-            self.cue = "¡Lo lograste!   File  ›  Save As"
-            self.detail = "Ctrl Shift S    ·    Guardá tu propio archivo"
-            self.say("Completaste las siete piezas. Usá File, Save As para guardar tu trabajo.")
+            self.guide("¡Listo!   File  ›  Save As", "Tercer intento sin pistas    ·    dos hojas  ›  New",
+                       "Completaste las siete piezas. Guardá con File, Save As. Para el tercer intento creá otra escena con las dos hojas y New. Ahora trabajás sin pistas.")
+
+    def set_level(self, level):
+        self.level = level
+        self.last_voice = ""
+        if self.solo and self.win.scene not in (self.student, self.original) and not self.win.scene.objects:
+            self.student = self.win.scene
+            self.used.clear()
+            self.done = False
+            self.index = 0
+        self.solo = False
 
     def tick(self):
         try:
@@ -312,12 +453,30 @@ class Classroom:
                 pass
             while b"\n" in self.buffer:
                 command, self.buffer = self.buffer.split(b"\n",1)
-                if command == b"PAUSE":
+                if command.startswith(b"VIEW ") and len(command) == 41:
+                    self.snapshot(command[5:].decode("ascii"))
+                elif command in (b"BEGINNER", b"INTERMEDIATE", b"EXPERT"):
+                    self.set_level(command.decode("ascii"))
+                elif command == b"SOLO" and not self.demo:
+                    self.solo = True
+                    self.last_voice = ""
+                elif command == b"PAUSE":
                     self.paused = True
                 elif command == b"RESUME":
                     self.paused = False
                 elif command == b"REPEAT" and self.last_voice:
-                    self.say(self.last_voice)
+                    signal("SAY " + self.last_voice)
+            if not self.demo:
+                area = max((a for a in self.win.screen.areas if a.type == "VIEW_3D"),
+                           key=lambda a: a.width*a.height, default=None)
+                if not area:
+                    return .2
+                self.area = area
+                self.view = next(r for r in area.regions if r.type == "WINDOW")
+                self.header = next(r for r in area.regions if r.type == "HEADER")
+                for a in self.win.screen.areas:
+                    if a.type == "OUTLINER":
+                        a.tag_redraw()
             if self.paused:
                 self.area.tag_redraw()
                 return .2
@@ -339,6 +498,8 @@ class Classroom:
 
     def finish(self):
         bpy.types.SpaceView3D.draw_handler_remove(self.handler,"WINDOW")
+        for space, handle in self.headers:
+            space.draw_handler_remove(handle,"HEADER")
         if self.demo:
             # This process has simulated input only and cannot contain the student's work.
             os._exit(0)

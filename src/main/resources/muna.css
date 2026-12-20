@@ -63,3 +63,8 @@
 .card:roko .text-field:focused { -fx-border-color: #5fcecb; }
 .card:roko .button:focused { -fx-effect: dropshadow(gaussian,#5fcecb88,5,0.25,0,0); }
 .stop, .card:roko .stop { -fx-background-color: #b53556; -fx-text-fill: white; }
+
+.level { -fx-background-color: #ece6ff; -fx-background-radius: 14; -fx-padding: 3 8; -fx-cursor: hand; }
+.level > .label { -fx-font-weight: bold; -fx-font-size: 12px; }
+.card:roko .level { -fx-background-color: #293e57; }
+.card:roko .level .arrow { -fx-background-color: #6ce6d5; }

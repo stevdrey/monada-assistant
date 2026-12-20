@@ -77,6 +77,12 @@ final class LiveSession implements WebSocket.Listener, LiveProtocol.Events, Auto
         ws.request(1);
     }
 
+    @Override public void reviewBlender(Consumer<byte[]> reply) {
+        if (!stopping) ui.reviewBlender(reply);
+    }
+
+    void inspectBlender(byte[] png) { protocol.inspectBlender(png); }
+
     void explainStep(String result) { protocol.explainStep(result); }
     void classCue(String cue) { protocol.classCue(cue); }
 

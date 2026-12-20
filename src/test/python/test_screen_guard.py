@@ -34,6 +34,20 @@ class GuardTest(unittest.TestCase):
         ImageDraw.Draw(image).text((10,20), text, font=self.font, fill="white" if dark else "black")
         return image
 
+    def test_blender_window_is_cropped_before_review_and_secrets_are_blocked(self):
+        for text in ("Add Mesh UV Sphere", "Password", ""):
+            source = io.BytesIO()
+            image = self.fixture(text)
+            image.save(source, "PNG")
+            code, png = mod["blender_frame"](source, 24)
+            if text.startswith("Add"):
+                self.assertEqual(0, code)
+                self.assertEqual(Image.open(io.BytesIO(png)).tobytes(), image.crop((0,25,780,136)).tobytes())
+            else:
+                self.assertLess(code, 0)
+                self.assertIsNone(png)
+            self.assertEqual((mod["UNCERTAIN"],None), mod["blender_frame"](source, 160))
+
     def test_rules(self):
         for text in ("Iniciar sesi6n", "Contrasefia", "API key", "Clave de acceso", "authenticator",
                      "Verify your verification code", "JWT Token", "MFA", "Cédigo de verificacién",

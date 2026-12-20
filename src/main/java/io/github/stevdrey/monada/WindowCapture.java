@@ -3,9 +3,12 @@ package io.github.stevdrey.monada;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
+import java.util.concurrent.TimeUnit;
 
 /** The native helper either emits an inspected image or a terminal reason. */
 final class WindowCapture implements AutoCloseable {
+    static final class PrivateFrame extends IOException { }
+
     private Process process;
     private boolean closed;
 
@@ -16,6 +19,28 @@ final class WindowCapture implements AutoCloseable {
                     new String(source.readAllBytes(), StandardCharsets.UTF_8));
             builder.environment().put("OMP_THREAD_LIMIT","2");
             process = builder.start();
+        }
+    }
+
+    static byte[] inspectBlender(byte[] png, int bottom) throws IOException {
+        try (var source = WindowCapture.class.getResourceAsStream("/screen_guard.py")) {
+            var builder = Sound.process("/usr/bin/python3","-I","-B","-u","-c",
+                    new String(source.readAllBytes(), StandardCharsets.UTF_8), "--blender", Integer.toString(bottom));
+            builder.environment().put("OMP_THREAD_LIMIT", "2");
+            var guard = builder.start();
+            var timeout = java.util.concurrent.CompletableFuture.delayedExecutor(8, TimeUnit.SECONDS);
+            timeout.execute(() -> { if (guard.isAlive()) guard.destroyForcibly(); });
+            try {
+                try (var request = guard.getOutputStream()) { request.write(png); }
+                try (var response = new DataInputStream(guard.getInputStream())) {
+                    int size = response.readInt();
+                    if (size == -1) throw new PrivateFrame();
+                    if (size <= 0 || size > 5_000_000) throw new IOException("Frame blocked");
+                    var checked = new byte[size];
+                    response.readFully(checked);
+                    return checked;
+                }
+            } finally { guard.destroyForcibly(); }
         }
     }
 
